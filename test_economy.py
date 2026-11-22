@@ -1969,8 +1969,8 @@ def take(headers, item_id, quantity=1):
 
 
 FREE = list(store.get("free", []))
-check("the general store gives away the three mythic weapons",
-      sorted(FREE) == ["doubleaxe", "dynamite", "meteorite"], FREE)
+check("the general store gives away the four mythic weapons",
+      sorted(FREE) == ["doubleaxe", "dynamite", "goldstaff", "meteorite"], FREE)
 check("  and sells none of them for gold", not [i for i in FREE if i in store.get("stock", [])])
 check("  priced 0 at the till", all(gd.shop_price("generalstore", i) == 0 for i in FREE),
       [gd.shop_price("generalstore", i) for i in FREE])

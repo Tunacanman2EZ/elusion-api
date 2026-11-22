@@ -685,9 +685,9 @@ finally:
 check("every enemy rolls its own odds once, and a miss is nothing", not _wrong, _wrong[:3])
 
 # A WIN IS YOUR OWN CLASS'S PIECE.
-MYTHIC_FOR = {"mage": "meteorite", "warrior": "doubleaxe", "tank": "dynamite"}
+MYTHIC_FOR = {"mage": "meteorite", "warrior": "doubleaxe", "tank": "dynamite", "healer": "goldstaff"}
 _pool = gamedata.mythic_pool("")
-check("the mythic pool is the three weapons", sorted(_pool) == sorted(MYTHIC_FOR.values()), _pool)
+check("the mythic pool is the four weapons", sorted(_pool) == sorted(MYTHIC_FOR.values()), _pool)
 try:
     for _cls, _item in sorted(MYTHIC_FOR.items()):
         _seen = set()
@@ -696,14 +696,16 @@ try:
             _seen.add(gamedata.roll_mythic(ENEMIES["darksprite"], _cls))
         check("a %s who wins gets the %s, every time" % (_cls, ITEMS[_item]["display_name"]),
               _seen == {_item}, sorted(_seen))
-    _healer = set()
-    for _pick in range(6):
+    # A CLASS WITH NONE OF ITS OWN GETS ALL OF THEM (gamedata.mythic_pool()):
+    # every class has one since game 0.175.1, so a class nobody plays stands in.
+    _nobody = set()
+    for _pick in range(8):
         gamedata._rng = _OddsDie(win=True, pick=_pick)
-        _healer.add(gamedata.roll_mythic(ENEMIES["darksprite"], "healer"))
+        _nobody.add(gamedata.roll_mythic(ENEMIES["darksprite"], "nobody"))
 finally:
     gamedata._rng = _saved_roll
-check("a healer, with no mythic of their own yet, can get any of the three",
-      _healer == set(MYTHIC_FOR.values()), sorted(_healer))
+check("a class with no mythic of its own can get any of the four",
+      _nobody == set(MYTHIC_FOR.values()), sorted(_nobody))
 
 # MEASURED, not only reasoned about: the real roll at the advertised rate.
 gamedata._rng = _random.Random(20261003)

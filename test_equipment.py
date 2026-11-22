@@ -465,9 +465,10 @@ for tier in TIERS:
 weapons = [i for i in C.ITEMS.values() if i["damage"] > 0]
 check("every weapon in the game rolls rather than repeats",
       all(i.get("damage_spread", 0) > 0 for i in weapons), len(weapons))
-# Twenty on the ladder - five tiers, four classes - and the three mythic
-# weapons of day 2, which bring their own attack.
-check("and there are twenty-three of them", len(weapons) == 23, len(weapons))
+# Twenty on the ladder - five tiers, four classes - and the four mythic
+# weapons, which bring their own attack: day 2's three and the healer's Gold
+# Staff (game 0.175.1).
+check("and there are twenty-four of them", len(weapons) == 24, len(weapons))
 
 lo = int(20 * 0.75)
 hi = -(-int(20 * 1.25) // 1)

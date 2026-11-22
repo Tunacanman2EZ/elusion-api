@@ -844,7 +844,7 @@ async def run(port, server):
     await collect(k)
     good = ["slash", 92000, 500.0, 500.0, 520.0, 500.0, 0, 0]
     bad_attacks = [
-        [["laser"] + good[1:]],
+        [["beam"] + good[1:]],
         [good[:7]],
         [["slash", -1] + good[2:]],
         [["slash", 92000, 950.0, 500.0, 960.0, 500.0, 0, 0]],
@@ -867,6 +867,10 @@ async def run(port, server):
     await h.send(json.dumps({"t": "x", "e": [good]}))
     check("  and the socket is still open for a good one after them",
           [m["e"] for m in of(await collect(i), "x")] == [[good]])
+    beam = ["laser", 92100, 500.0, 500.0, 780.0, 500.0, 0, 0]
+    await h.send(json.dumps({"t": "x", "e": [beam]}))
+    check("a healer's Gold Staff beam is passed on, start to end (game 0.175.1)",
+          [m["e"] for m in of(await collect(i), "x")] == [[beam]])
     lost, _ = await enter(port, HAL)
     await collect(h)
     await lost.send(json.dumps({"t": "x", "e": [good]}))
@@ -3318,12 +3322,14 @@ async def held_to_a_walk():
                   presence.gamedata.AREAS.get("elusion", {}).get("arrivals"))
             # THE WAYSTONES ARE PADS TOO (game 0.161.3): a trip lands in front
             # of a stone, from inside the Big Field too - 20 of the books'
-            # jumps there in killwatch.py --moves. The Crossroads' landing:
-            # waystones.gd's (4232, 3640) and ARRIVE (0, 30).
-            check("  and the Big Field has its seven waystones' landings, so a trip is a clean jump",
-                  len(presence.gamedata.AREAS.get("bigfield", {}).get("arrivals", [])) >= 7
-                  and presence.PresenceServer.lands_on_a_pad("bigfield", 4232.0, 3670.0)
-                  and not presence.PresenceServer.lands_on_a_pad("bigfield", 4232.0, 3670.0 + 2 * presence.ARRIVAL_REACH),
+            # jumps there in killwatch.py --moves. The Courts' landing:
+            # waystones.gd's (1736, 2632) and ARRIVE (0, 30). Six since game
+            # 0.171.2 took the Crossroads' stone away (its landing went with
+            # the next export, game 0.175.1).
+            check("  and the Big Field has its six waystones' landings, so a trip is a clean jump",
+                  len(presence.gamedata.AREAS.get("bigfield", {}).get("arrivals", [])) >= 6
+                  and presence.PresenceServer.lands_on_a_pad("bigfield", 1736.0, 2662.0)
+                  and not presence.PresenceServer.lands_on_a_pad("bigfield", 1736.0, 2662.0 + 2 * presence.ARRIVAL_REACH),
                   presence.gamedata.AREAS.get("bigfield", {}).get("arrivals"))
             check("a party's own room is never held (the Endless wakes you by the chest)",
                   presence.PresenceServer.walks_free(types.SimpleNamespace(identity={"role": "player"}, where="endless"))

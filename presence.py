@@ -699,9 +699,11 @@ MAX_STEPS_PER_TICK = 4
 #   orb     a healer's orb from (ox, oy) toward (tx, ty)
 #   heal    a healer's aura dropped at (tx, ty) (game 0.40.0) - and the word
 #           that the players it reaches are healed: THE AURA'S HEALS below
+#   laser   a healer's Gold Staff beam, from where it started (ox, oy) to where
+#           it ended (tx, ty), one each tick while it is held (game 0.175.1)
 # The highest aim a state may carry: whole degrees, 0 to 359 (game 0.41.0).
 MAX_AIM_DEGREES = 359
-ATTACK_KINDS = ("slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal")
+ATTACK_KINDS = ("slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser")
 MAX_ATTACKS_PER_MESSAGE = 16
 # How far from its origin an attack may land: a cursor across the screen.
 ATTACK_REACH = 1000.0
