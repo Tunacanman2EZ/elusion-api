@@ -41,6 +41,10 @@ wiring is test_presence.py P-8.
   CB-14 BORN IN THE MESSAGE THAT HITS IT (game 0.21.2): a monster numbered by
         its first hit arrives in the same world as that hit, and the hit
         counts - without reading a split's smalls ahead of its death.
+  CB-18 MONSTERS MOVE AS MONSTERS CAN (3 Dec 2026): in an area with a map, a
+        monster the leader walks too quick, jumps, or puts off the map is
+        written down and struck; an honest walk, a reload and a new leader
+        are not; a run's area judges no moves.
 """
 import math, os, random, sys
 
@@ -1097,6 +1101,129 @@ forge.world(smith, {"ev": [{"k": "spawn", "r": record(4, sprite, origin="", x=30
             now + 4)
 check("raised without the run's mark, flagged too",
       "max_hp_differs" in kinds(forge.take()[1]) and forge.monsters[4].max_hp == base)
+
+
+section("CB-18 MONSTERS MOVE AS MONSTERS CAN (3 Dec 2026)")
+# =============================================================================
+# Where a monster stands is the leader's word, held in an area with a map to
+# how a monster could move: MONSTER_TOP_SPEED (the bush mage's 115, half again
+# for a stir) at most MONSTER_SPEED_SLACK times over SPEED_WINDOW, no step
+# longer than MONSTER_STEP_JUMP, nothing past OFF_MAP_MARGIN of the map.
+FAST = combatbook.MONSTER_TOP_SPEED
+SPOT_A, SPOT_B, SPOT_C = FIELD["spawns"][0], FIELD["spawns"][1], FIELD["spawns"][2]
+
+
+def moving_field(leader=None):
+    """The Field just loaded with three monsters at their spots, its books
+    owning their health (as presence.py sets them), and nothing said since."""
+    book = AreaBook("field", FIELD)
+    book.owns_health = True
+    lead = leader or warrior(1)
+    lead.scene_at = 0.0
+    spawns = [record(i + 1, spot["e"], origin=spot["o"], x=spot["x"], y=spot["y"])
+              for i, spot in enumerate((SPOT_A, SPOT_B, SPOT_C))]
+    book.world(lead, {"full": True, "reset": True, "part": 0, "parts": 1, "spawn": spawns}, 0.5)
+    book.take()
+    book.take_strikes()
+    return book, lead
+
+
+def walk(book, lead, monster_id, x, y, speed, seconds, t0, hz=10, bunch=1):
+    """The leader's snaps for one monster walking right at `speed`, `hz` a
+    second; `bunch` of them arrive together. Returns where and when it ends."""
+    steps = int(round(seconds * hz))
+    for i in range(1, steps + 1):
+        at = t0 + (((i - 1) // bunch + 1) * bunch) / float(hz)
+        book.world(lead, {"snap": [[monster_id, x + speed * i / float(hz), y, "walkright", 100]]}, at)
+    return x + speed * seconds, t0 + seconds
+
+
+book, lead = moving_field()
+x, now = walk(book, lead, 1, SPOT_A["x"], SPOT_A["y"], FAST, 6.0, 1.0)
+x, now = walk(book, lead, 1, x, SPOT_A["y"], -FAST, 6.0, now, bunch=10)
+_kills, flags = book.take()
+check("an honest walk at the fastest monster's stirred speed, delivered smoothly or ten at a time, is no strike",
+      not kinds(flags) and not book.take_strikes(), kinds(flags))
+
+book, lead = moving_field()
+walk(book, lead, 1, SPOT_A["x"], SPOT_A["y"], FAST * 3, 4.0, 1.0)
+_kills, flags = book.take()
+strikes = book.take_strikes()
+check("walking a monster at three times that is a strike against the leader, and written down",
+      "monster_too_quick" in kinds(flags) and strikes and all(s[1] == lead.user_id for s in strikes),
+      (kinds(flags), strikes))
+
+book, lead = moving_field()
+book.world(lead, {"snap": [[1, SPOT_A["x"] + 20.0, SPOT_A["y"], "walkright", 100]]}, 1.0)
+book.world(lead, {"snap": [[1, SPOT_A["x"] + 1500.0, SPOT_A["y"], "walkright", 100]]}, 1.1)
+_kills, flags = book.take()
+check("a teleport-sized step is a jump: a strike, and written down",
+      kinds(flags) == ["monster_jumped"] and len(book.take_strikes()) == 1, kinds(flags))
+
+book, lead = moving_field()
+book.world(lead, {"snap": [[1, SPOT_A["x"] + 1500.0, SPOT_A["y"], "walkright", 100]]}, 0.6)
+check("  so is a monster's first move after it was born: its walk begins where it spawned",
+      kinds(book.take()[1]) == ["monster_jumped"] and len(book.take_strikes()) == 1)
+
+book, lead = moving_field()
+far_x = book.map_box[1] + 100.0
+book.world(lead, {"snap": [[2, far_x, SPOT_B["y"], "walkright", 100]]}, 1.0)
+_kills, flags = book.take()
+check("a monster put past the edge of the map is a strike, and written down",
+      kinds(flags) == ["monster_off_map"] and len(book.take_strikes()) == 1, kinds(flags))
+edge = (book.map_box[1] - combatbook.OFF_MAP_MARGIN, SPOT_B["y"])
+check("  the map's edge is a screen past its outermost spot: a monster chasing a player to the wall is inside it",
+      combatbook.OFF_MAP_MARGIN >= combatbook.REACH and edge[0] >= max(s["x"] for s in FIELD["spawns"]))
+
+book, lead = moving_field()
+for i, at in enumerate((1.0, 1.2, 1.4, 1.6, 1.8, 2.0)):
+    book.world(lead, {"snap": [[1, SPOT_A["x"] + (1500.0 if i % 2 == 0 else 0.0), SPOT_A["y"], "idledown", 100]]}, at)
+check("one strike a monster at most every SPEED_WINDOW, however often it is flung",
+      len(book.take_strikes()) == 1)
+for monster_id, spot in ((1, SPOT_A), (2, SPOT_B), (3, SPOT_C)):
+    book.world(lead, {"snap": [[monster_id, spot["x"] + 2000.0, spot["y"], "idledown", 100]]}, 4.2)
+check("  three monsters flung at once are three strikes: enough to hand the lead on (presence.py)",
+      len(book.take_strikes()) == 3)
+
+book, lead = moving_field()
+walk(book, lead, 1, SPOT_A["x"], SPOT_A["y"], FAST, 2.0, 1.0)
+reload = record(1, SPOT_A["e"], origin=SPOT_A["o"], x=SPOT_A["x"], y=SPOT_A["y"])
+lead.scene_at = 3.5
+book.world(lead, {"full": True, "reset": True, "part": 0, "parts": 1, "spawn": [reload]}, 3.5)
+book.world(lead, {"snap": [[1, SPOT_A["x"] + 10.0, SPOT_A["y"], "walkright", 100]]}, 3.6)
+_kills, flags = book.take()
+check("a scene reload puts a monster back at its spot: no jump", not kinds(flags) and not book.take_strikes(),
+      kinds(flags))
+
+book, lead = moving_field()
+book.world(lead, {"snap": [[1, SPOT_A["x"] + 20.0, SPOT_A["y"], "walkright", 100]]}, 1.0)
+heir = warrior(2)
+book.world(heir, {"snap": [[1, SPOT_A["x"] + 600.0, SPOT_A["y"], "walkright", 100]]}, 1.1)
+book.world(heir, {"snap": [[1, SPOT_A["x"] + 610.0, SPOT_A["y"], "walkright", 100]]}, 1.2)
+_kills, flags = book.take()
+check("a new leader's first word on where a monster stands starts its walk afresh: no jump",
+      not kinds(flags) and not book.take_strikes(), kinds(flags))
+
+book, lead = moving_field()
+book.owns_health = False
+book.world(lead, {"snap": [[1, SPOT_A["x"] + 20.0, SPOT_A["y"], "walkright", 100]]}, 1.0)
+book.world(lead, {"snap": [[1, SPOT_A["x"] + 1500.0, SPOT_A["y"], "walkright", 100]]}, 1.1)
+check("books that only watch write a jump down and strike nobody",
+      kinds(book.take()[1]) == ["monster_jumped"] and not book.take_strikes())
+
+endless = AreaBook("endless", gamedata.AREAS["endless"])
+endless.owns_health = True
+runner = warrior(1)
+runner.scene_at = 0.0
+endless.run_brings = frozenset()
+endless.world(runner, {"full": True, "reset": True, "part": 0, "parts": 1, "spawn": [
+    record(1, SPOT_A["e"], origin="", x=100.0, y=100.0)]}, 0.5)
+endless.take()
+endless.world(runner, {"snap": [[1, 100.0, 100.0, "idledown", 100]]}, 1.0)
+endless.world(runner, {"snap": [[1, 90000.0, 100.0, "idledown", 100]]}, 1.1)
+check("a run's area has no map, so its moves are not judged",
+      endless.map_box is None and not [k for k in kinds(endless.take()[1]) if k.startswith("monster_")]
+      and not endless.take_strikes())
 
 
 print("\n" + "=" * 60)

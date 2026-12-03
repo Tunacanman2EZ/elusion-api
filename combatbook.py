@@ -39,9 +39,10 @@ WHAT IS NOT CHECKED, and why:
     game reloads the scene - honest play has always done it, so a reload
     ("reset", within RESET_GRACE of the leader arriving or saying "sync") is
     not judged against the respawn clock. One that comes at any other time is.
-  * How fast a monster moves, and whether it is gated. The leader is still
-    trusted with where monsters are (presence.py's header), and a gated
-    boss's hits are refused by every game before they are sent.
+  * Whether a monster is gated: a gated boss's hits are refused by every game
+    before they are sent. Where a monster stands is still the leader's word -
+    but since 3 Dec 2026, in an area with a map, held to how monsters move
+    (MONSTER_TOP_SPEED below): too quick, a jump, or off the map is a strike.
   * A hit from further away than REACH is written down, never refused: a pet's
     arrow flies ten seconds, and nobody has measured yet how far honest hits
     land. The watch week is how that gets measured.
@@ -135,6 +136,31 @@ SPEED_WINDOW = 3.0
 EMPTY_KEEP = 30.0
 # How much a book holds, whatever a leader says.
 MAX_MONSTERS = 1000
+# MONSTERS MOVE AS MONSTERS CAN (3 Dec 2026, the owner: "the live server could
+# check that monster moves make sense"). Where a monster stands is still the
+# leader's word, but in an area with a map (a book whose map holds spawns -
+# never a run's) a monster the leader walks faster than any monster can, moves
+# further in one step than any walk, or stands well off the map is written
+# down and is a strike against the lead (presence.py, LEAD STRIKES): three in
+# STRIKE_WINDOW hand the area to the next game in line.
+#   MONSTER_TOP_SPEED  the fastest monster, the bush mage at 115 a second
+#                      (bushmage.gd get_move_speed()), with the most a stirring
+#                      land adds, half again (world/ WORLD_LIMITS speed_percent).
+#   MONSTER_SPEED_SLACK  how many times that a walk may average over
+#                      SPEED_WINDOW: states arrive bunched, and a monster can be
+#                      shoved.
+#   MONSTER_STEP_JUMP  a single step this long is a jump, not a walk - or, for a
+#                      gap of more than a second, the most that gap's walk allows.
+#   OFF_MAP_MARGIN     how far past the outermost spot (or arrival) its map holds
+#                      a monster may stand: further than any screen, so one that
+#                      chased a player to the wall is never caught.
+# A monster's walk starts afresh after a scene reload ("reset") and with a new
+# leader, whose game took the monsters over where they stood on its screen.
+# One strike a monster at most every SPEED_WINDOW.
+MONSTER_TOP_SPEED = 175.0
+MONSTER_SPEED_SLACK = 2.0
+MONSTER_STEP_JUMP = 400.0
+OFF_MAP_MARGIN = REACH
 # THE SERVER OWNS THEIR HEALTH (game 0.87.0). The books' count is what every
 # game shows, and a monster it brings to zero is dead whatever the leader
 # says - presence.py tells the area (its "hp" frame). A leader still saying
@@ -161,6 +187,9 @@ FLAG_KINDS = {
     "unaccounted_spawn": "a monster no spawn, split or twin explains",
     "split_early": "a large slime split while it still had over half its health",
     "lost_lead": "a leader handed its area on for deaths the server's count did not back",
+    "monster_too_quick": "a leader walking a monster faster than any monster can",
+    "monster_jumped": "a leader moving a monster further in one step than any walk",
+    "monster_off_map": "a leader putting a monster well off its area's map",
 }
 
 
@@ -303,7 +332,8 @@ class Fighter:
 
 class Monster:
     __slots__ = ("id", "enemy_id", "origin", "max_hp", "hp", "x", "y", "born", "not_due",
-                 "damage", "refused", "slots", "dead_at", "rewards", "splitter", "twins_left", "by_server")
+                 "damage", "refused", "slots", "dead_at", "rewards", "splitter", "twins_left", "by_server",
+                 "walk", "walked", "move_flagged_at")
 
     def __init__(self, monster_id, enemy_id, origin, max_hp, hp, x, y, born):
         self.id = monster_id
@@ -323,6 +353,9 @@ class Monster:
         self.splitter = None    # (smalls, what they are) for a large slime
         self.twins_left = 0
         self.by_server = False  # the books' own count brought it to zero
+        self.walk = []          # [(at, x, y)] the leader said, since its walk began
+        self.walked = 0.0
+        self.move_flagged_at = -1e9
 
 
 class AreaBook:
@@ -335,6 +368,19 @@ class AreaBook:
         for spot in spec.get("spawns") or []:
             if isinstance(spot, dict) and isinstance(spot.get("o"), str):
                 self.spawns[spot["o"]] = spot
+        # MONSTERS MOVE AS MONSTERS CAN: the map's spots and arrivals, widened
+        # by OFF_MAP_MARGIN - None for an area whose map holds no spawns (a
+        # run's), where moves are not judged at all.
+        points = [(_num(s.get("x")), _num(s.get("y"))) for s in self.spawns.values()]
+        for at in spec.get("arrivals") or []:
+            if isinstance(at, (list, tuple)) and len(at) == 2:
+                points.append((_num(at[0]), _num(at[1])))
+        points = [(px, py) for px, py in points if px is not None and py is not None]
+        self.map_box = None
+        if self.spawns and points:
+            self.map_box = (min(p[0] for p in points) - OFF_MAP_MARGIN, max(p[0] for p in points) + OFF_MAP_MARGIN,
+                            min(p[1] for p in points) - OFF_MAP_MARGIN, max(p[1] for p in points) + OFF_MAP_MARGIN)
+        self.moves_since = 0.0  # a walk begun before this starts afresh (a new leader)
         self.enemies = catalogue.ENEMIES
         self.by_resource = {str(row.get("resource", "")): row for row in self.enemies.values()
                             if row.get("resource")}
@@ -395,6 +441,7 @@ class AreaBook:
         if leader.user_id != self.leader_id:
             self.leader_id = leader.user_id
             self.led_since = now
+            self.moves_since = now
         self.leader_reports = bool(getattr(leader, "reports_hits", True))
         # BORN IN THIS MESSAGE (game 0.21.2). A monster the leader's game had
         # not numbered yet - a split's small slime, a respawn - is numbered by
@@ -474,7 +521,54 @@ class AreaBook:
                 continue
             x, y = _num(row[1]), _num(row[2])
             if x is not None and y is not None:
-                m.x, m.y = x, y
+                self._moved(m, x, y, now)
+
+    def _moved(self, m, x, y, now):
+        """THE LEADER SAYS WHERE A MONSTER STANDS (MONSTERS MOVE AS MONSTERS
+        CAN). Always taken - the relay passes the leader's world on as sent -
+        and, in an area with a map, held to how a monster could move: off the
+        map, a jump, or too quick over SPEED_WINDOW is written down and struck."""
+        if self.map_box is None:
+            m.x, m.y = x, y
+            return
+        low_x, high_x, low_y, high_y = self.map_box
+        if not (low_x <= x <= high_x and low_y <= y <= high_y):
+            self._moved_wrong(m, now, "monster_off_map",
+                              "a %s at %d, %d, off the map" % (m.enemy_id, x, y))
+        if not m.walk or m.walk[0][0] < self.moves_since:
+            m.x, m.y = x, y
+            m.walk = [(now, x, y)]
+            m.walked = 0.0
+            return
+        step = math.hypot(x - m.x, y - m.y)
+        gap = now - m.walk[-1][0]
+        m.x, m.y = x, y
+        if step > max(MONSTER_STEP_JUMP, MONSTER_TOP_SPEED * MONSTER_SPEED_SLACK * gap + 100.0):
+            self._moved_wrong(m, now, "monster_jumped",
+                              "a %s moved %d px in one step" % (m.enemy_id, step))
+            m.walk = [(now, x, y)]
+            m.walked = 0.0
+            return
+        m.walk.append((now, x, y))
+        m.walked += step
+        while len(m.walk) > 2 and now - m.walk[1][0] >= SPEED_WINDOW:
+            first, second = m.walk[0], m.walk[1]
+            m.walked -= math.hypot(second[1] - first[1], second[2] - first[2])
+            m.walk.pop(0)
+        span = now - m.walk[0][0]
+        most = MONSTER_TOP_SPEED * MONSTER_SPEED_SLACK
+        if span >= SPEED_WINDOW and m.walked / span > most:
+            self._moved_wrong(m, now, "monster_too_quick",
+                              "a %s at %d px/s, the most is %d" % (m.enemy_id, m.walked / span, most))
+
+    def _moved_wrong(self, m, now, kind, detail):
+        """One move that does not fit: written down against the leader, and a
+        strike - one a monster at most every SPEED_WINDOW."""
+        if now - m.move_flagged_at < SPEED_WINDOW:
+            return
+        m.move_flagged_at = now
+        self._flag(self.leader_id or 0, kind, detail, now)
+        self._strike(now, detail)
 
     def needs_full(self, now):
         """True (once every few seconds) when the leader has talked about a
@@ -499,7 +593,11 @@ class AreaBook:
         known = self.monsters.get(monster_id)
         if known is not None:
             if x is not None and y is not None:
-                known.x, known.y = x, y
+                if kind == "reset":
+                    known.x, known.y = x, y
+                    known.walk = [(now, x, y)]
+                else:
+                    self._moved(known, x, y, now)
             # A NEW LEADER'S FIRST WORD ON A MONSTER: its game applied hits
             # the old leader's may not have sent before it went. Its count is
             # taken where it is lower; never where it is higher.
@@ -519,6 +617,7 @@ class AreaBook:
                     and self.by_resource.get(props_ed, {}).get("enemy_id") == before.enemy_id:
                 if x is not None and y is not None:
                     before.x, before.y = x, y
+                    before.walk = [(now, x, y)]     # a scene loaded: back at its spot, walking from there
                 # Taken where the leader's count is lower - its own hits while
                 # the link was down never reached the books - never higher.
                 hp = _whole(record.get("hp"), 0, 10 ** 9)
@@ -564,6 +663,8 @@ class AreaBook:
                 hp = _whole(record.get("hp"), 0, 10 ** 9)
                 m.hp = min(max_hp, hp) if hp is not None else max_hp
             self._judge_spawn(m, enemy, props, now, kind)
+        if x is not None and y is not None:
+            m.walk = [(now, x, y)]  # where it was born is where its walk begins
         self.monsters[monster_id] = m
         self.health_changed.add(monster_id)
 

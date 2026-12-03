@@ -768,8 +768,10 @@ RUN_KEYS = frozenset(("t", "to", "h", "me", "go", "need") + RUN_LEADER_KEYS)
 # still says where its monsters stand, how they move and what they throw.
 SERVER_HEALTH = 1
 # LEAD STRIKES: a leader that says a monster died when the books still count
-# it alive, brings one back sooner than its respawn, or goes on moving one the
-# count killed, is struck (combatbook.py _strike()). STRIKES_TO_LOSE inside
+# it alive, brings one back sooner than its respawn, goes on moving one the
+# count killed, or (3 Dec 2026) moves one as no monster could - too quick, a
+# jump, off the map (combatbook.py, MONSTER_TOP_SPEED) - is struck
+# (combatbook.py _strike()). STRIKES_TO_LOSE inside
 # STRIKE_WINDOW hands the area to the next game in line - if there is one -
 # and the struck game cannot lead it again for LEAD_BAN_SECONDS. Honest play
 # makes about one in a thousand deaths short.

@@ -498,6 +498,18 @@ number is gone, by the same rule CLAUDE.md gives for check counts.)
     So one modified game leading a room costs what an honest crowd does,
     not the month's allowance in an evening.
     → Held by: `test_presence.py` — "a flood of sixty 60 KB worlds at once: only what the bytes allow is copied on", "  and the flooding game is not closed for it, only held", "a leader's honest world, ten a second, all reaches the room", "  a second game saying \"sync\" forty times buys the flooder one walk-in's allowance, not forty"
+50. **A leader cannot fling the monsters about** (3 Dec 2026, MONSTERS MOVE
+    AS MONSTERS CAN). Where a shared area's monsters stand is still the
+    leader's word, but in an area with a map `combatbook.py` holds every move
+    it says to how a monster could move: no faster than the fastest monster
+    with its land's stir, twice over across three seconds; no single step a
+    walk could not make; nothing more than a screen past the map's outermost
+    spot. A move that does not fit is written down against the leader and is
+    a strike, one a monster every three seconds at most, and three in ten
+    minutes hand the area to the next game in line (LEAD STRIKES). A monster's
+    walk begins where it was born, a scene reload and a new leader start it
+    afresh, and a run's area, which has no map, is not judged.
+    → Held by: `test_combatbook.py`, `test_presence.py` — "an honest walk at the fastest monster's stirred speed, delivered smoothly or ten at a time, is no strike", "walking a monster at three times that is a strike against the leader, and written down", "a teleport-sized step is a jump: a strike, and written down", "a monster put past the edge of the map is a strike, and written down", "a scene reload puts a monster back at its spot: no jump", "a new leader's first word on where a monster stands starts its walk afresh: no jump", "a run's area has no map, so its moves are not judged", "STRIKES_TO_LOSE strikes hand the lead to the next game in line, and everyone hears"
 
 ---
 
@@ -616,9 +628,12 @@ No comforting lies. These are known, named and open.
   past the hits that landed or kill one they did not, and three deaths in ten
   minutes the count did not back, a monster back too soon, or one it keeps
   moving after the count killed it, hand the area to the next game in line.
-  What it still can do: move the monsters, choose when they attack, set the
-  game's own monsters on somebody, and bring one back early (which pays
-  nothing and is a strike). It cannot reach anyone's health, bag, gold or
+  **Since 3 Dec 2026 its moves are held to how a monster could move**
+  (invariant 50): a monster walked too quick, jumped or put off the map is a
+  strike too. What it still can do: move the monsters strangely inside that
+  - up to twice the fastest monster's speed, anywhere on the map - choose
+  when they attack, set the game's own monsters on somebody, and bring one
+  back early (which pays nothing and is a strike). It cannot reach anyone's health, bag, gold or
   kills: every game still builds each attack from its own copy of the monster,
   caps the few numbers the leader sends, and is paid only against the
   server's count (E-3). A game older than 0.87.0 still shows the leader's
