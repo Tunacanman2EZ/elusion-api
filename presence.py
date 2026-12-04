@@ -178,8 +178,10 @@ ONE PICTURE IS ALSO A HEAL (game 0.40.0). A healer's aura ("heal") heals
 whoever stands in it, or near it, on their own games - so this server, which
 knows where everybody stands, writes those heals down for the API's healing
 check (THE AURA'S HEALS, by ATTACK_KINDS): a consume_grants row for each
-player within the aura's reach. That table and the books' are the only ones
-this process writes.
+player within the aura's reach - twice the share for a Gold Staff's doubled
+aura, and the healer's whole party in the room for its party roll (game
+0.180.0, THE GOLD STAFF'S ROLLS, by the picture's flags). That table and the
+books' are the only ones this process writes.
 
 Levers were each game's own: a gate opened on one screen stayed shut on the
 next. A pull ("l") is passed to everyone in the area and REMEMBERED for the
@@ -845,6 +847,19 @@ HEAL_REACH_SLACK = 1.25
 HEAL_REACH_PAD = 48.0
 HEAL_COOLDOWN_SLACK = 0.75
 HEAL_ROUNDING = 8
+# THE GOLD STAFF'S ROLLS (game 0.180.0). The owner: "healers staff 10% chance
+# for double heal 1% chance to heal every allie in the party". A healer
+# holding the Gold Staff rolls each aura: HEAL_DOUBLE_FLAG (the game's
+# RemoteAttacks.FLAG_DOUBLE, a gold aura) heals twice the share - so its
+# grants are twice; HEAL_PARTY_FLAG (FLAG_PARTY) heals every member of the
+# healer's party in the area too, wherever they stand - so each of them is
+# owed the share as well, once. Honoured only for a healer whose ticket's
+# gear holds a Gold Staff she may wear (holds_heal_rolls(), gamedata's
+# best_loadout() - "LASER" among its attacks); from anybody else the flags
+# grant no more than a plain aura. The cooldown holds either way.
+HEAL_DOUBLE_FLAG = 16
+HEAL_PARTY_FLAG = 1
+HEAL_DOUBLE = 2
 
 
 def _hash(raw):
@@ -1217,6 +1232,26 @@ def write_heal_grants(rows, at):
     finally:
         conn.close()
     return out
+
+
+def holds_heal_rolls(identity):
+    """THE GOLD STAFF'S ROLLS: whether this ticket's healer holds a Gold Staff
+    she may wear - a weapon whose attack is the beam ("LASER"), by gamedata's
+    best_loadout(), the books' own reading of a ticket's gear. A ticket with
+    no "gear" (an older API's) reads as the whole catalogue, as the books do."""
+    if gamedata is None or not isinstance(identity, dict):
+        return False
+    try:
+        level = max(1, int(identity.get("lvl", 1) or 1))
+    except (TypeError, ValueError):
+        level = 1
+    gear = identity.get("gear") if "gear" in identity else None
+    if gear is None:
+        level = 10 ** 6
+    try:
+        return "LASER" in gamedata.best_loadout(gear, "healer", level)[2]
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def parties_of(user_ids):
@@ -2336,14 +2371,17 @@ class PresenceServer:
             self._out(old, json.dumps({"t": "x", "id": player.user_id, "e": attacks}, separators=(",", ":")))
         for attack in attacks:
             if attack[0] == "heal":
-                self.note_heal(player, attack[4], attack[5])
+                self.note_heal(player, attack[4], attack[5], flags=attack[7])
         return True
 
-    def note_heal(self, player, x, y, now=None):
+    def note_heal(self, player, x, y, now=None, flags=0):
         """THE AURA'S HEALS: a healer's aura at (x, y) - everyone in its area
         within reach, the healer too, is owed the aura's share, unless it is
-        too soon after the healer's last or the caster is no healer. Returns
-        who, for the tests; grant_heals() writes them down."""
+        too soon after the healer's last or the caster is no healer. With the
+        Gold Staff's rolls (THE GOLD STAFF'S ROLLS) a doubled aura owes twice
+        the share, and one that reached the party owes it to every member in
+        the area too. Returns who, for the tests; grant_heals() writes them
+        down."""
         share, reach, cooldown = aura_numbers()
         if share <= 0.0 or reach <= 0.0 or str(player.identity.get("cls", "")) != "healer":
             return []
@@ -2351,9 +2389,16 @@ class PresenceServer:
         if now - player.last_aura < cooldown * HEAL_COOLDOWN_SLACK:
             return []
         player.last_aura = now
+        rolled = int(flags) & (HEAL_DOUBLE_FLAG | HEAL_PARTY_FLAG) if isinstance(flags, int) else 0
+        if rolled and not holds_heal_rolls(player.identity):
+            rolled = 0
+        if rolled & HEAL_DOUBLE_FLAG:
+            share *= HEAL_DOUBLE
         within = reach * HEAL_REACH_SLACK + HEAL_REACH_PAD
-        owed = [p for p in self.rooms.get(player.area, ())
-                if p.slot >= 0 and math.hypot(p.x - x, p.y - y) <= within]
+        room = self.rooms.get(player.area, ())
+        owed = [p for p in room if p.slot >= 0 and math.hypot(p.x - x, p.y - y) <= within]
+        if rolled & HEAL_PARTY_FLAG and player.party:
+            owed += [p for p in room if p.slot >= 0 and p.party == player.party and p not in owed]
         self._heals.extend((p.user_id, p.slot, share) for p in owed)
         return owed
 

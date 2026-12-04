@@ -1001,6 +1001,57 @@ async def run(port, server):
           (owed_now, written))
     check("  the slot each grant is for is the character's own",
           all(w[1] == 0 for w in written) and mender.slot == 0, written)
+    # THE GOLD STAFF'S ROLLS (game 0.180.0): "healers staff 10% chance for
+    # double heal 1% chance to heal every allie in the party". Honoured only
+    # for a healer holding the Gold Staff; a party heal reaches the party in
+    # the area, never anybody else.
+    near_p, afar_p, else_p = (server.players[uid(n_)] for n_ in ("presnear", "presafar", "preselse"))
+    saved = (dict(mender.identity), mender.party, near_p.party, afar_p.party, else_p.party)
+
+    def rolled(flags, gear):
+        mender.last_aura -= cooldown
+        mender.identity["gear"] = gear
+        mender.identity["lvl"] = 40
+        got_owed = server.note_heal(mender, 500.0, 500.0, flags=flags)
+        rows = list(server._heals)
+        server._heals.clear()
+        return sorted(p.user_id for p in got_owed), {r[0]: r[2] for r in rows}
+
+    mender.party = near_p.party = afar_p.party = else_p.party = 4242
+    who, shares = rolled(presence.HEAL_DOUBLE_FLAG, ["goldstaff"])
+    check("a doubled aura (the Gold Staff's 10%) owes twice the share, to the ones it reached",
+          who == sorted([uid("presmend"), uid("presnear")]) and set(shares.values()) == {share * presence.HEAL_DOUBLE},
+          (who, shares))
+    who, shares = rolled(presence.HEAL_PARTY_FLAG, ["goldstaff"])
+    check("  one that reached the party (the 1%) owes the share to every member in the area, however far - "
+          "never one in another area",
+          who == sorted([uid("presmend"), uid("presnear"), uid("presafar")]) and set(shares.values()) == {share},
+          (who, shares))
+    who, shares = rolled(presence.HEAL_PARTY_FLAG | presence.HEAL_DOUBLE_FLAG, ["goldstaff"])
+    check("  both at once: twice the share, to the whole party here",
+          who == sorted([uid("presmend"), uid("presnear"), uid("presafar")])
+          and set(shares.values()) == {share * presence.HEAL_DOUBLE}, (who, shares))
+    afar_p.party = 999
+    who, _ = rolled(presence.HEAL_PARTY_FLAG, ["goldstaff"])
+    check("  somebody in another party, out of reach, is owed nothing", uid("presafar") not in who, who)
+    afar_p.party = 4242
+    who, shares = rolled(presence.HEAL_PARTY_FLAG | presence.HEAL_DOUBLE_FLAG, ["ironsword"])
+    check("without a Gold Staff the rolls grant no more than a plain aura",
+          who == sorted([uid("presmend"), uid("presnear")]) and set(shares.values()) == {share}, (who, shares))
+    mender.party = 0
+    who, _ = rolled(presence.HEAL_PARTY_FLAG, ["goldstaff"])
+    check("  and a healer in no party reaches only who the aura reached",
+          who == sorted([uid("presmend"), uid("presnear")]), who)
+    mender.last_aura = time.monotonic()
+    check("  and a roll never beats the cooldown",
+          server.note_heal(mender, 500.0, 500.0, flags=presence.HEAL_DOUBLE_FLAG) == [])
+    mender.identity.clear()
+    mender.identity.update(saved[0])
+    mender.party, near_p.party, afar_p.party, else_p.party = saved[1:]
+    check("  holds_heal_rolls reads the gear: a Gold Staff yes, a sword no, nothing no",
+          presence.holds_heal_rolls({"cls": "healer", "gear": ["goldstaff"], "lvl": 40})
+          and not presence.holds_heal_rolls({"cls": "healer", "gear": ["ironsword"], "lvl": 40})
+          and not presence.holds_heal_rolls({"cls": "healer", "gear": [], "lvl": 40}))
     for ws in (m, n, f, e):
         await ws.close()
     await asyncio.sleep(0.1)

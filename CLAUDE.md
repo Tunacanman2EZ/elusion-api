@@ -1613,6 +1613,17 @@ every rule.
   nothing. **Deploy this before players have game 0.40.0**: a server without
   "heal" in `ATTACK_KINDS` refuses the whole batch it comes in, the healer's
   orb pictures with it. Held by test_presence.py P-10.
+  **The Gold Staff's rolls (game 0.180.0)**: the owner, "healers staff 10%
+  chance for double heal 1% chance to heal every allie in the party". The
+  "heal" picture's flags carry the healer's rolls - `HEAL_DOUBLE_FLAG` (16)
+  owes twice the share, `HEAL_PARTY_FLAG` (1) owes the share to every member
+  of the healer's party in the room as well, however far (`Player.party`,
+  read at hello and every sweep), once each. Honoured only when the ticket's
+  gear holds a Gold Staff she may wear (`holds_heal_rolls()`: "LASER" among
+  `gamedata.best_loadout()`'s attacks, the books' own reading); anybody
+  else's flags grant a plain aura, and the cooldown holds either way.
+  **Deploy this before players have game 0.180.0**, or the rolls' extra heal
+  is clamped. P-10.
 - **THEIR AIM AND THEIR HEALTH (game 0.41.0).** The owner: "i need to be able
   to see other players directional bar etc ... i want players to see
   everything i see". A state may carry `aim` (where the aim ring's ball points,
