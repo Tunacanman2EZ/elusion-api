@@ -942,6 +942,12 @@ async def run(port, server):
           and cooldown == float(hrow.get("aura_cooldown")) and share > 0 and reach > 0 and cooldown > 0,
           (share, reach, cooldown))
     check("  \"heal\" is a kind of attack picture", "heal" in presence.ATTACK_KINDS)
+    # THE AXE BARRIER (game 0.179.0): "ring", up (1) and away (0), at the
+    # warrior's own spot - the last kind, so every game's list keeps its order.
+    rung = presence.clean_attacks({"e": [["ring", 1000, 500.0, 500.0, 500.0, 500.0, 0, 1],
+                                         ["ring", 1001, 500.0, 500.0, 500.0, 500.0, 0, 0]]}, (500.0, 500.0))
+    check("  \"ring\" (a warrior's axe barrier, up and away) is one too, the last of them",
+          rung is not None and len(rung) == 2 and presence.ATTACK_KINDS[-1] == "ring", rung)
     MEND = account("presmend", "healer")
     NEAR = account("presnear")
     AFAR = account("presafar", "mage")
