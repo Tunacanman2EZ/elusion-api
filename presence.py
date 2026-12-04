@@ -709,9 +709,12 @@ MAX_STEPS_PER_TICK = 4
 #   chain   a mage's chain lightning from where it stands (ox, oy) to the
 #           first monster it struck (tx, ty) - flag 1 the Meteorite's rain
 #           (game 0.181.0); each game finds the rest of the chain itself
+#   dome    a tank's fire dome planted at (tx, ty) - flag 1 the Inferno, 2
+#           the sticks round it (game 0.182.0); a picture burns up the
+#           bullets on the screen that draws it and hurts nothing
 # The highest aim a state may carry: whole degrees, 0 to 359 (game 0.41.0).
 MAX_AIM_DEGREES = 359
-ATTACK_KINDS = ("slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain")
+ATTACK_KINDS = ("slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain", "dome")
 MAX_ATTACKS_PER_MESSAGE = 16
 # How far from its origin an attack may land: a cursor across the screen.
 ATTACK_REACH = 1000.0

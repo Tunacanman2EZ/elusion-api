@@ -953,8 +953,16 @@ async def run(port, server):
     # list keeps its order.
     chained = presence.clean_attacks({"e": [["chain", 1000, 500.0, 500.0, 620.0, 540.0, 0, 0],
                                             ["chain", 1001, 500.0, 500.0, 620.0, 540.0, 0, 1]]}, (500.0, 500.0))
-    check("  \"chain\" (a mage's chain lightning, and the rain) is one too, the last of them",
-          chained is not None and len(chained) == 2 and presence.ATTACK_KINDS[-1] == "chain", chained)
+    check("  \"chain\" (a mage's chain lightning, and the rain) is one too",
+          chained is not None and len(chained) == 2 and "chain" in presence.ATTACK_KINDS, chained)
+    # THE FIRE DOME (game 0.182.0): "dome", planted at the tank's feet, flag 1
+    # the Inferno, 2 the sticks - the last kind, so every game's list keeps
+    # its order.
+    domed = presence.clean_attacks({"e": [["dome", 1000, 500.0, 500.0, 500.0, 500.0, 0, 0],
+                                          ["dome", 1001, 500.0, 500.0, 500.0, 500.0, 0, 1],
+                                          ["dome", 1002, 500.0, 500.0, 500.0, 500.0, 0, 2]]}, (500.0, 500.0))
+    check("  \"dome\" (a tank's fire dome, the Inferno and the sticks) is one too, the last of them",
+          domed is not None and len(domed) == 3 and presence.ATTACK_KINDS[-1] == "dome", domed)
     MEND = account("presmend", "healer")
     NEAR = account("presnear")
     AFAR = account("presafar", "mage")

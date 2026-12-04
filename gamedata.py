@@ -1453,6 +1453,33 @@ def combat_bounds(identity):
             # time (0.13.0). Its own clock, so not hastened.
             every = max(float(row.get("dynamite_field_every", 1.0) or 1.0), 0.01)
             dps += unit * ticks * max(float(row.get("dynamite_field_share", 0.0) or 0.0), 0.0) / every
+        # THE FIRE DOME (game 0.182.0, firedome.gd): right-click, any weapon,
+        # once a dome_cooldown (hastened). For dome_seconds its edge bites a
+        # ring tick every dome_edge_every, up to dome_edge_most times as hard
+        # at full heat; then its burst, dome_burst_ticks ring ticks up to
+        # dome_burst_most times. With Dynamite, THE INFERNO (1%): as hot from
+        # the start, dome_inferno_size times as long, and the bullets it took
+        # added to the burst up to dome_absorb_most of it again; and the 10%'s
+        # dome_sticks sticks round it. The bound takes every dome the worst:
+        # full heat, an Inferno with the Dynamite, every stick on the one
+        # monster. A catalogue from before says nothing and plants none.
+        dome_every = float(row.get("dome_cooldown", 0.0) or 0.0)
+        if dome_every > 0.0:
+            lasts = max(float(row.get("dome_seconds", 0.0) or 0.0), 0.0)
+            burst = max(float(row.get("dome_burst_ticks", 0.0) or 0.0), 0.0) \
+                * max(float(row.get("dome_burst_most", 1.0) or 1.0), 1.0)
+            if "DYNAMITE" in specials:
+                lasts *= max(float(row.get("dome_inferno_size", 1.0) or 1.0), 1.0)
+                burst *= 1.0 + max(float(row.get("dome_absorb_most", 0.0) or 0.0), 0.0)
+            edge_every = max(float(row.get("dome_edge_every", 1.0) or 1.0), 0.01)
+            # One bite as it is planted and one every dome_edge_every after,
+            # a frame's rounding allowed one more.
+            edges = (math.ceil(lasts / edge_every) + 1) * max(float(row.get("dome_edge_most", 1.0) or 1.0), 1.0)
+            sticks = 0.0
+            if "DYNAMITE" in specials:
+                sticks = float(int(row.get("dome_sticks", 0) or 0)) * ticks * chain
+            max_hit = max(max_hit, unit * burst)
+            dps += unit * haste * (edges + burst + sticks) / dome_every
     elif cls == "healer":
         # An orb every cooldown, and since game 0.36.0 THE FAN (healer.gd): every
         # fan_every-th shot throws fan_orbs more beside it, each for fan_share of

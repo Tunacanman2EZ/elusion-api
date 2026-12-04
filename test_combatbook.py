@@ -335,23 +335,65 @@ b1 = gamedata.combat_bounds({"cls": "tank", "lvl": 30, "gear": ["embermaul"], "s
 b2 = gamedata.combat_bounds({"cls": "tank", "lvl": 30, "gear": ["dynamite"], "skills": {}, "pets": []})
 ticks = t["dynamite_stick_ticks"]
 per_throw = max(2, t["dynamite_bundle_sticks"], t.get("dynamite_barrage_sticks", 0))
-check("a tank's aura ticks once a cooldown",
-      b1["max_hit"] == math.ceil(hit_of(t["base"], "embermaul"))
-      and abs(b1["dps"] - hit_of(t["base"], "embermaul") / t["cooldown"]) < 0.05, b1)
 chain = 1 + t.get("dynamite_chain_bonus", 0)
+# THE FIRE DOME (game 0.182.0): right-click, any weapon, once a dome_cooldown.
+# Its edge bites a ring tick as it is planted and every dome_edge_every for
+# dome_seconds (one more for a frame's rounding), up to dome_edge_most at full
+# heat; its burst is dome_burst_ticks ring ticks up to dome_burst_most. With
+# Dynamite the Inferno lasts dome_inferno_size times as long and adds up to
+# dome_absorb_most of its burst again, and the 10% throws dome_sticks sticks.
+_DOME_KEYS = ("dome_cooldown", "dome_seconds", "dome_edge_every", "dome_edge_most", "dome_burst_ticks",
+              "dome_burst_most", "dome_absorb_most", "dome_inferno_size", "dome_sticks")
+
+
+def dome_of(row, dynamite):
+    """(the burst, ring ticks a second on one monster) of the dome, the worst."""
+    lasts = row["dome_seconds"] * (row["dome_inferno_size"] if dynamite else 1.0)
+    burst = row["dome_burst_ticks"] * row["dome_burst_most"] * ((1 + row["dome_absorb_most"]) if dynamite else 1.0)
+    edges = (math.ceil(lasts / row["dome_edge_every"]) + 1) * row["dome_edge_most"]
+    sticks = row["dome_sticks"] * ticks * chain if dynamite else 0.0
+    return burst, (edges + burst + sticks) / row["dome_cooldown"]
+
+
+burst1, dome1 = dome_of(t, False)
+burst2, dome2 = dome_of(t, True)
+check("the catalogue carries the tank's fire dome: every 10 s, 3 s long, its edge every half second up to 3x,"
+      " its burst 6 ticks up to 5x; the Inferno twice as long and up to twice the burst; six sticks",
+      all(key in t for key in _DOME_KEYS) and t["dome_cooldown"] == 10.0 and t["dome_seconds"] == 3.0
+      and t["dome_edge_every"] == 0.5 and t["dome_edge_most"] == 3.0 and t["dome_burst_ticks"] == 6.0
+      and t["dome_burst_most"] == 5.0 and t["dome_inferno_size"] == 2.0 and t["dome_absorb_most"] == 1.0
+      and t["dome_sticks"] == 6 and burst1 == 30.0 and burst2 == 60.0, t)
+check("a tank's aura ticks once a cooldown, and its fire dome (0.182.0) on top: its burst at full heat the biggest hit",
+      b1["max_hit"] == math.ceil(hit_of(t["base"], "embermaul") * burst1)
+      and abs(b1["dps"] - hit_of(t["base"], "embermaul") * (1 / t["cooldown"] + dome1)) < 0.05, [b1, dome1])
 check("  and with Dynamite the ring still burns (0.14.0), and on top of it every throw is the most sticks one can be"
       " - a barrage's five since game 0.18.0 - of dynamite_stick_ticks ticks each, harder when a blast set it off"
-      " (0.12.0), with its scorch smouldering (0.13.0)",
+      " (0.12.0), with its scorch smouldering (0.13.0) - and every dome an Inferno with its sticks (0.182.0)",
       chain > 1 and t.get("dynamite_field_share", 0) > 0 and ticks > 1 and per_throw == 5
       and t["dynamite_barrage_sticks"] == 5 and 0 < t["dynamite_barrage_chance"] < t["dynamite_bundle_chance"] < 1
-      and b2["max_hit"] == math.ceil(hit_of(t["base"], "dynamite") * ticks * chain)
+      and b2["max_hit"] == math.ceil(hit_of(t["base"], "dynamite") * burst2)
       and abs(b2["dps"] - hit_of(t["base"], "dynamite") * (1 / t["cooldown"] + per_throw * ticks * chain / t["dynamite_cooldown"]
-                                                           + ticks * t["dynamite_field_share"] / t["dynamite_field_every"])) < 0.05,
+                                                           + ticks * t["dynamite_field_share"] / t["dynamite_field_every"]
+                                                           + dome2)) < 0.05,
       [b2, t])
+_before_dome = {k: v for k, v in t.items() if k not in _DOME_KEYS}
+_saved_tank = cls_rows["tank"]
+cls_rows["tank"] = _before_dome
+try:
+    bd1 = gamedata.combat_bounds({"cls": "tank", "lvl": 30, "gear": ["embermaul"], "skills": {}, "pets": []})
+    bd2 = gamedata.combat_bounds({"cls": "tank", "lvl": 30, "gear": ["dynamite"], "skills": {}, "pets": []})
+finally:
+    cls_rows["tank"] = _saved_tank
+check("  a catalogue from before the dome says nothing of it - the 0.18.0 bounds",
+      bd1["max_hit"] == math.ceil(hit_of(t["base"], "embermaul"))
+      and abs(bd1["dps"] - hit_of(t["base"], "embermaul") / t["cooldown"]) < 0.05
+      and bd2["max_hit"] == math.ceil(hit_of(t["base"], "dynamite") * ticks * chain)
+      and abs(bd2["dps"] - hit_of(t["base"], "dynamite") * (1 / t["cooldown"] + per_throw * ticks * chain / t["dynamite_cooldown"]
+                                                            + ticks * t["dynamite_field_share"] / t["dynamite_field_every"])) < 0.05,
+      [bd1, bd2])
 _older_tank = {k: v for k, v in t.items()
                if k not in ("dynamite_stick_ticks", "dynamite_bundle_chance", "dynamite_bundle_sticks",
-                            "dynamite_barrage_chance", "dynamite_barrage_sticks")}
-_saved_tank = cls_rows["tank"]
+                            "dynamite_barrage_chance", "dynamite_barrage_sticks") + _DOME_KEYS}
 cls_rows["tank"] = _older_tank
 try:
     bt = gamedata.combat_bounds({"cls": "tank", "lvl": 30, "gear": ["dynamite"], "skills": {}, "pets": []})
@@ -363,7 +405,7 @@ check("  a catalogue from before 0.14.0 says nothing: a stick is the cooldown's 
       and abs(bt["dps"] - hit_of(t["base"], "dynamite") * (1 / t["cooldown"] + 2 * old_sticks * chain / t["dynamite_cooldown"]
                                                            + old_sticks * t["dynamite_field_share"] / t["dynamite_field_every"])) < 0.05,
       bt)
-_mid_tank = {k: v for k, v in t.items() if k not in ("dynamite_barrage_chance", "dynamite_barrage_sticks")}
+_mid_tank = {k: v for k, v in t.items() if k not in ("dynamite_barrage_chance", "dynamite_barrage_sticks") + _DOME_KEYS}
 cls_rows["tank"] = _mid_tank
 try:
     bm = gamedata.combat_bounds({"cls": "tank", "lvl": 30, "gear": ["dynamite"], "skills": {}, "pets": []})
@@ -372,7 +414,7 @@ finally:
 check("  a catalogue from 0.14.0 to 0.17 says nothing of the barrage: a bundle's three at most a throw",
       abs(bm["dps"] - hit_of(t["base"], "dynamite") * (1 / t["cooldown"] + 3 * ticks * chain / t["dynamite_cooldown"]
                                                            + ticks * t["dynamite_field_share"] / t["dynamite_field_every"])) < 0.05
-      and bm["dps"] < b2["dps"], [bm, b2])
+      and bm["dps"] < bd2["dps"], [bm, bd2])
 h = cls_rows["healer"]
 # THE FAN (game 0.36.0): every fan_every-th shot throws fan_orbs more, each for
 # fan_share of the shot - all on one monster at the most.

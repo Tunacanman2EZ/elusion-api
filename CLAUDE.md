@@ -2013,6 +2013,22 @@ finds. `test_combatbook.py` holds the books, `test_presence.py` P-8 the wiring.
   attack kind "chain" (a mage's chain lightning, flag 1 the rain) - an older
   server refuses the whole batch it rides in. test_combatbook.py,
   test_presence.py.
+  Since game 0.182.0 THE TANK'S FIRE DOME (right-click, any weapon): the
+  tank's row carries `dome_cooldown` (10 s), `dome_seconds` (3),
+  `dome_edge_every` (0.5) and `dome_edge_most` (3: its edge, a ring tick at
+  up to three times at full heat), `dome_burst_ticks` (6) and
+  `dome_burst_most` (5: its burst), and for the Dynamite's rolls
+  `dome_inferno_size` (2: the Inferno twice as long), `dome_absorb_most` (1:
+  the bullets it threw back add up to its burst again) and `dome_sticks` (6).
+  The bound takes every dome the worst - full heat, an Inferno with the
+  Dynamite, every stick on the one monster: the biggest hit is the burst,
+  `unit * 30` (60 with the Dynamite), and the rate adds the edge's ticks
+  (one more than its life holds, for a frame's rounding), the burst and the
+  sticks over the cooldown, hastened. A catalogue from before says nothing
+  and plants none. presence.py's new attack kind "dome" (flag 1 the
+  Inferno, 2 the sticks) - **deploy it BEFORE the 0.182.0 game**, or the
+  whole batch a dome rides in is refused. test_combatbook.py,
+  test_presence.py.
   These counts are one caster's: every player's hits on a monster are booked. Each class's formula is written out above the code;
   the game's suite (`_test_combat_bounds_match_the_game`) holds the exported
   numbers to the game's own. Every bound gets `SLACK` (1.5) while watching.
