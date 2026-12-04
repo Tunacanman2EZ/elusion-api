@@ -267,15 +267,48 @@ b1 = gamedata.combat_bounds({"cls": "mage", "lvl": 30, "gear": ["emberstaff"], "
 b2 = gamedata.combat_bounds({"cls": "mage", "lvl": 30, "gear": ["meteorite"], "skills": {}, "pets": []})
 crit = m.get("crit_mult", 1.0) if m.get("crit_chance", 0) > 0 else 1.0
 shards = m.get("shard_hits_each", 0) * m.get("shard_share", 0.0)
-check("a mage casts once a cooldown, every cast may be critical (game 0.71.0) and two shards follow the spike (0.71.1)",
+# THE MAGE'S KIT (game 0.181.0): the circle lasers' rings after a full charge,
+# and the chain on right-click; with the Meteorite the giant meteor and the
+# charged ground too.
+_KIT_KEYS = ("laser_rings", "charge_full", "chain_cooldown", "chain_first", "rain_first", "giant_mult",
+             "zap_share", "zap_every")
+lasers = m.get("laser_rings", 0) * crit * m["cooldown"] / (m["cooldown"] + m.get("charge_full", 0))
+chain = m.get("chain_first", 0) / m.get("chain_cooldown", 1)
+giant = max(m.get("chain_first", 0), m.get("rain_first", 0), m.get("giant_mult", 0))
+zap = m.get("zap_share", 0) / m.get("zap_every", 1)
+check("the catalogue carries the mage's kit: three rings, a full charge of a second, the chain, the rain, the giant",
+      all(key in m for key in _KIT_KEYS) and m["laser_rings"] == 3 and m["charge_full"] == 1.0
+      and m["chain_cooldown"] == 3.0 and m["giant_mult"] == 8.0 and lasers > crit * (1 + shards), m)
+check("a mage casts once a cooldown, every cast may be critical (game 0.71.0), two shards follow the spike (0.71.1),"
+      " and the lasers and the chain are on top (0.181.0)",
       m.get("crit_chance", 0) > 0 and crit == 2.0 and m.get("shard_hits_each") == 2 and abs(shards - 0.4) < 1e-9
       and b1["max_hit"] == math.ceil(hit_of(m["base"], "emberstaff") * crit)
-      and abs(b1["dps"] - hit_of(m["base"], "emberstaff") * crit * (1 + shards) / m["cooldown"]) < 0.05, [b1, m])
-check("  the Meteorite twice, and its crater's burn on top (0.12.0)",
+      and abs(b1["dps"] - hit_of(m["base"], "emberstaff") * (max(crit * (1 + shards), lasers) / m["cooldown"] + chain)) < 0.05,
+      [b1, m])
+check("  the Meteorite twice, its crater's burn (0.12.0), the charged ground and a giant meteor every right-click (0.181.0)",
       m.get("meteor_burn_share", 0) > 0
-      and abs(b2["dps"] - hit_of(m["base"], "meteorite") * (max(2, crit * (1 + shards)) / m["cooldown"] + m["meteor_burn_share"] / m["meteor_burn_every"])) < 0.05,
+      and b2["max_hit"] == math.ceil(hit_of(m["base"], "meteorite") * giant)
+      and abs(b2["dps"] - hit_of(m["base"], "meteorite") * (max(2, crit * (1 + shards), lasers) / m["cooldown"]
+                                                            + giant / m["chain_cooldown"]
+                                                            + m["meteor_burn_share"] / m["meteor_burn_every"] + zap)) < 0.05,
       [b2, m])
-_no_shards = dict(m)
+_before_kit = dict(m)
+for key in _KIT_KEYS:
+    _before_kit.pop(key, None)
+cls_rows["mage"] = _before_kit
+try:
+    bk1 = gamedata.combat_bounds({"cls": "mage", "lvl": 30, "gear": ["emberstaff"], "skills": {}, "pets": []})
+    bk2 = gamedata.combat_bounds({"cls": "mage", "lvl": 30, "gear": ["meteorite"], "skills": {}, "pets": []})
+finally:
+    cls_rows["mage"] = m
+check("  a catalogue from before the kit says nothing of it - the 0.71.1 bound",
+      bk1["max_hit"] == math.ceil(hit_of(m["base"], "emberstaff") * crit)
+      and abs(bk1["dps"] - hit_of(m["base"], "emberstaff") * crit * (1 + shards) / m["cooldown"]) < 0.05
+      and bk2["max_hit"] == math.ceil(hit_of(m["base"], "meteorite") * crit)
+      and abs(bk2["dps"] - hit_of(m["base"], "meteorite") * (max(2, crit * (1 + shards)) / m["cooldown"]
+                                                             + m["meteor_burn_share"] / m["meteor_burn_every"])) < 0.05,
+      [bk1, bk2])
+_no_shards = dict(_before_kit)
 for key in ("shard_hits_each", "shard_share"):
     _no_shards.pop(key, None)
 cls_rows["mage"] = _no_shards

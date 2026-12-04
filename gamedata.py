@@ -1385,7 +1385,31 @@ def combat_bounds(identity):
         shards = max(int(row.get("shard_hits_each", 0) or 0), 0) \
             * max(float(row.get("shard_share", 0.0) or 0.0), 0.0)
         max_hit = unit * crit
-        dps = unit * haste * max(casts, crit * (1.0 + shards)) / cooldown
+        per_cooldown = max(casts, crit * (1.0 + shards))
+        # Since game 0.181.0 THE CHARGED STALAGMITE (mage.gd): held to the
+        # full, CIRCLE LASERS - laser_rings rings, each a cast's hit on every
+        # monster it passes (critical as the cast may be), after a charge of
+        # charge_full on top of the cooldown, both hastened. The lance is one
+        # spike a monster after half a charge, so under the tap's rate.
+        rings = max(int(row.get("laser_rings", 0) or 0), 0)
+        if rings > 0:
+            full = max(float(row.get("charge_full", 0.0) or 0.0), 0.0)
+            per_cooldown = max(per_cooldown, rings * crit * cooldown / (cooldown + full))
+        dps = unit * haste * per_cooldown / cooldown
+        # And THE CHAIN on right-click, every chain_cooldown (hastened):
+        # chain_first of a cast on the first monster, less on each after. With
+        # the Meteorite a right-click may be THE RAIN (rain_first on the
+        # first) or THE GIANT METEOR (giant_mult) - the bound takes the worst,
+        # every click a giant, as the tank's takes a barrage every throw. A
+        # catalogue from before says nothing and chains nothing.
+        chain_every = float(row.get("chain_cooldown", 0.0) or 0.0)
+        if chain_every > 0.0:
+            right = max(float(row.get("chain_first", 0.0) or 0.0), 0.0)
+            if "METEOR" in specials:
+                right = max(right, float(row.get("rain_first", 0.0) or 0.0),
+                            float(row.get("giant_mult", 0.0) or 0.0))
+            max_hit = max(max_hit, unit * right)
+            dps += unit * haste * right / chain_every
         if "METEOR" in specials:
             # The crater burns meteor_burn_share of a hit every
             # meteor_burn_every seconds, one fire per monster at a time
@@ -1393,6 +1417,11 @@ def combat_bounds(identity):
             # clock. A catalogue from before says nothing and burns nothing.
             every = max(float(row.get("meteor_burn_every", 1.0) or 1.0), 0.01)
             dps += unit * max(float(row.get("meteor_burn_share", 0.0) or 0.0), 0.0) / every
+            # Since game 0.181.0 a lightning meteor leaves the ground charged,
+            # zapping zap_share of its hit every zap_every, one zap a monster
+            # at a time (chargedground.gd) - on top of a fire meteor's burn.
+            zap_every = max(float(row.get("zap_every", 1.0) or 1.0), 0.01)
+            dps += unit * max(float(row.get("zap_share", 0.0) or 0.0), 0.0) / zap_every
     elif cls == "tank":
         # The ring: a tick every cooldown. Since 0.14.0 it burns with Dynamite
         # too, lit by the throws, so the Dynamite's sticks are ON TOP of it.

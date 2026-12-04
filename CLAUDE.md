@@ -1998,6 +1998,21 @@ finds. `test_combatbook.py` holds the books, `test_presence.py` P-8 the wiring.
   the rate is `unit * haste * max(casts, crit_mult * (1 + shard_hits_each *
   shard_share)) / cooldown`; the biggest hit is unchanged. That is 1.4 times
   0.71.0's rate, past SLACK on a long fight - deploy it WITH the 0.71.1 game.
+  Since game 0.181.0 THE MAGE'S KIT: the row carries `laser_rings` (3) and
+  `charge_full` (1 s) - circle lasers, every ring a cast's hit on one
+  monster, critical as the cast may be, after a full charge on top of the
+  cooldown, so `rings * crit_mult * cooldown / (cooldown + charge_full)` in
+  the max with the casts; `chain_cooldown` (3 s) and `chain_first` (1.5) -
+  the right-click's chain, `unit * haste * chain_first / chain_cooldown` on
+  top and in the biggest hit; with the Meteorite `rain_first` (2) and
+  `giant_mult` (8) - the rain and THE GIANT METEOR, every right-click a giant
+  (the biggest hit is `unit * 8` with it); and `zap_share` / `zap_every` -
+  a lightning meteor's charged ground, `unit * zap_share / zap_every` on top
+  of the burn. A catalogue from before says nothing of any of it. Looser than
+  before, so **deploy it BEFORE the 0.181.0 game**, with presence.py's new
+  attack kind "chain" (a mage's chain lightning, flag 1 the rain) - an older
+  server refuses the whole batch it rides in. test_combatbook.py,
+  test_presence.py.
   These counts are one caster's: every player's hits on a monster are booked. Each class's formula is written out above the code;
   the game's suite (`_test_combat_bounds_match_the_game`) holds the exported
   numbers to the game's own. Every bound gets `SLACK` (1.5) while watching.

@@ -946,8 +946,15 @@ async def run(port, server):
     # warrior's own spot - the last kind, so every game's list keeps its order.
     rung = presence.clean_attacks({"e": [["ring", 1000, 500.0, 500.0, 500.0, 500.0, 0, 1],
                                          ["ring", 1001, 500.0, 500.0, 500.0, 500.0, 0, 0]]}, (500.0, 500.0))
-    check("  \"ring\" (a warrior's axe barrier, up and away) is one too, the last of them",
-          rung is not None and len(rung) == 2 and presence.ATTACK_KINDS[-1] == "ring", rung)
+    check("  \"ring\" (a warrior's axe barrier, up and away) is one too",
+          rung is not None and len(rung) == 2 and "ring" in presence.ATTACK_KINDS, rung)
+    # THE CHAIN (game 0.181.0): "chain", from the mage to the first monster
+    # struck, flag 1 the Meteorite's rain - the last kind, so every game's
+    # list keeps its order.
+    chained = presence.clean_attacks({"e": [["chain", 1000, 500.0, 500.0, 620.0, 540.0, 0, 0],
+                                            ["chain", 1001, 500.0, 500.0, 620.0, 540.0, 0, 1]]}, (500.0, 500.0))
+    check("  \"chain\" (a mage's chain lightning, and the rain) is one too, the last of them",
+          chained is not None and len(chained) == 2 and presence.ATTACK_KINDS[-1] == "chain", chained)
     MEND = account("presmend", "healer")
     NEAR = account("presnear")
     AFAR = account("presafar", "mage")
