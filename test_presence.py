@@ -3389,8 +3389,10 @@ async def held_to_a_walk():
                     field_area.pop("arrivals", None)
                 else:
                     field_area["arrivals"] = kept_arrivals
-            check("every area's arrivals are where its pads land: the town has its pad",
-                  any(isinstance(p, list) and len(p) == 2 for p in presence.gamedata.AREAS.get("elusion", {}).get("arrivals", [])),
+            # The town's one pad (its portal to the square) went in game
+            # 0.185.0, the town rebuilt - so the town says none.
+            check("every area's arrivals are where its pads land: the town, with no pad since game 0.185.0, says none",
+                  presence.gamedata.AREAS.get("elusion", {}).get("arrivals", [None]) == [],
                   presence.gamedata.AREAS.get("elusion", {}).get("arrivals"))
             # THE WAYSTONES ARE PADS TOO (game 0.161.3): a trip lands in front
             # of a stone, from inside the Big Field too - 20 of the books'
