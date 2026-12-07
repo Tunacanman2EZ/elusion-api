@@ -327,7 +327,7 @@ async def run(port, server):
     bad = [
         '{"t": "s", "a": "field", "x": NaN, "y": 1, "m": "idledown"}',
         state(x=1e9), state(x=True), state(m="dance"), state(m="idledownright"), state(fx=["laser"]),
-        state(fx=["ring", "ring", "ring"]), state(area="Field"), state(area="../db"), state(area="x" * 65),
+        state(fx=["ring"] * (len(presence.EFFECTS) + 1)), state(area="Field"), state(area="../db"), state(area="x" * 65),
         json.dumps({"t": "s", "a": "field", "x": "100", "y": 1, "m": "idledown"}),
         "not json", "[1, 2, 3]",
     ]
@@ -341,6 +341,12 @@ async def run(port, server):
     check("  and the socket is still open for the good one after them",
           moved(got_b).get(uid("presa")) == [uid("presa"), 101.0, 200.0, "walkup", ["firering", "ring"], "", -1, -1, -1],
           got_b)
+    # DOWN IN A FORGE PARTY (game 0.186.0): "down" is one of the effects, so
+    # every screen draws a fallen player see-through.
+    await a.send(state("field", x=101.0, y=200.0, m="walkup", fx=["firering", "down"]))
+    got_b = await collect(b)
+    check("  \"down\" (a player down in a Forge party) goes on with the rest of the look",
+          (moved(got_b).get(uid("presa")) or [None] * 5)[4] == ["down", "firering"], got_b)
 
     # THEIR AIM AND THEIR HEALTH (game 0.41.0): "i want players to see
     # everything i see".
@@ -961,8 +967,17 @@ async def run(port, server):
     domed = presence.clean_attacks({"e": [["dome", 1000, 500.0, 500.0, 500.0, 500.0, 0, 0],
                                           ["dome", 1001, 500.0, 500.0, 500.0, 500.0, 0, 1],
                                           ["dome", 1002, 500.0, 500.0, 500.0, 500.0, 0, 2]]}, (500.0, 500.0))
-    check("  \"dome\" (a tank's fire dome, the Inferno and the sticks) is one too, the last of them",
-          domed is not None and len(domed) == 3 and presence.ATTACK_KINDS[-1] == "dome", domed)
+    check("  \"dome\" (a tank's fire dome, the Inferno and the sticks) is one too",
+          domed is not None and len(domed) == 3 and "dome" in presence.ATTACK_KINDS, domed)
+    # THE DOME'S HEAT (game 0.186.0): from the tank, to its dome, 0 to 255 -
+    # the last kind, so every game's list keeps its order.
+    heated = presence.clean_attacks({"e": [["heat", 1003, 500.0, 500.0, 560.0, 520.0, 0, 0],
+                                           ["heat", 1004, 500.0, 500.0, 560.0, 520.0, 0, 255]]}, (500.0, 500.0))
+    check("  \"heat\" (how hot a tank's dome is now, 0 to 255) is the last of them",
+          heated is not None and len(heated) == 2 and presence.ATTACK_KINDS[-1] == "heat"
+          and presence.ATTACK_KINDS[-2] == "dome", heated)
+    check("    and a heat past 255 is refused, as any flags past it are",
+          presence.clean_attacks({"e": [["heat", 1005, 500.0, 500.0, 560.0, 520.0, 0, 256]]}, (500.0, 500.0)) is None)
     MEND = account("presmend", "healer")
     NEAR = account("presnear")
     AFAR = account("presafar", "mage")

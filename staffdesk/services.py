@@ -35,6 +35,8 @@ STAFF_ACTION_KINDS = (
     "economy_rule",
     # 0.90.0: a player deleted their own account (accountdelete/).
     "account_deleted",
+    # game 0.186.0: a sign placed, changed, moved or taken away (world/).
+    "sign",
 )
 
 # NAMED SETS OF KINDS the log can be asked for by one name (?action=moderation).

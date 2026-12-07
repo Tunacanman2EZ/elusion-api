@@ -4187,3 +4187,38 @@ a name with no "The" is left alone. And the sentence says "from", not "on":
 "Tunacan found the Double Axe from the Ice Crowned Beholder!", "... from a Dark
 Sprite!". test_packages.py ("a boss in the sentence"), test_quality.py,
 test_equipment.py.
+
+## Signs the owner writes in the game (5 Dec, game 0.186.0)
+
+The town's words used to live in elusion.tscn, so changing one meant a new
+build. Now the server keeps them: table `world_signs` (id, area, x, y, body,
+created_at, updated_at, updated_by), in world/schema.py.
+
+- `GET /api/world/signs?area=<id>` (any signed-in player): `{area, signs: [{id,
+  x, y, text}], v}`. An area not in gamedata is a 400.
+- `POST /api/world/signs` `{area, x, y, text}`, `PUT /api/world/signs/<id>`
+  (`text` and/or `x`,`y`), `POST /api/world/signs/<id>/remove`: owner and
+  co-owners only (`require_owner`), a bare 404 to anyone else. Each writes a
+  staff action of kind `"sign"` (placed / new words / moved to / took away),
+  with the words, newlines shown as " / ".
+- Limits (world/services.py `sign_words()` / `sign_spot()`): 200 letters, 5
+  lines, no control characters, 50 signs an area, a spot within 100,000 of
+  the origin. The game also refuses letters its font cannot draw.
+- Version: each write bumps the server_settings row `world_signs`; the
+  broadcast poll carries it as part `"signs"`, and a game that sees a new
+  number asks for its area's signs again (within ~10 s for everyone).
+- Starting signs: `STARTING_SIGNS` (the four tutorial signs and the tax
+  board) are put in ONCE by init_db, marked by the server_settings row
+  `world_signs_seeded`. Taking them all away does not bring them back.
+- Tests: test_signs.py (SG-1..8), test_schema.py (the seeded rows are set
+  aside in S-2), test_packages.py, routes.lock.
+
+Also in game 0.186.0 (presence.py):
+- `EFFECTS` takes `"down"`: a player down in a Forge party, drawn
+  see-through on every screen. A state with an effect the server does not
+  know is refused whole, so this ships before the game.
+- `ATTACK_KINDS` ends with `"heat"`: how hot a tank's fire dome is now,
+  from the tank (ox, oy) to the dome (tx, ty), 0 to 255 in the flags, a few
+  a second while it heats - so its colour is the same on every screen. Kept
+  last so every game's list keeps its order. test_presence.py.
+

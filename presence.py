@@ -680,8 +680,11 @@ CLOTH_ROOMS = 1
 # (game 0.126.0), so a party may run it together. A game against a server
 # without it plays the Descent alone, as before.
 DESCENT_ROOMS = 1
-# The tank's aura rings, the only effect drawn on the body itself.
-EFFECTS = ("ring", "firering")
+# The tank's aura rings, the only effect drawn on the body itself - and
+# "down" (game 0.186.0): a player down in a Forge party, drawn see-through on
+# every screen. A game sending it to a server without it has its whole state
+# refused, so this ships first.
+EFFECTS = ("ring", "firering", "down")
 POSITION_LIMIT = 100000.0
 # A game's own clock, in milliseconds since it started (Godot's ticks): what
 # "ts" may be. Past this it is not a clock a game has been running.
@@ -712,9 +715,14 @@ MAX_STEPS_PER_TICK = 4
 #   dome    a tank's fire dome planted at (tx, ty) - flag 1 the Inferno, 2
 #           the sticks round it (game 0.182.0); a picture burns up the
 #           bullets on the screen that draws it and hurts nothing
+#   heat    how hot the tank's dome at (tx, ty) is now, 0 to 255 in the flags,
+#           from the tank (ox, oy) - a few a second while it heats (game
+#           0.186.0), so its colour is the same on every screen. A game
+#           without it ignores it (remoteplayer.gd keeps only its KINDS).
 # The highest aim a state may carry: whole degrees, 0 to 359 (game 0.41.0).
 MAX_AIM_DEGREES = 359
-ATTACK_KINDS = ("slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain", "dome")
+ATTACK_KINDS = ("slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain", "dome",
+                "heat")
 MAX_ATTACKS_PER_MESSAGE = 16
 # How far from its origin an attack may land: a cursor across the screen.
 ATTACK_REACH = 1000.0

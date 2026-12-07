@@ -1,8 +1,10 @@
 """world/services.py - the rules of the stirring lands: the seven lands, the
 owner's settings and what each may be, how a land is chosen when the hunting
 ties, what a stir says, what the game is told, and what a kill of a stirring
-land's monster is paid. Pure: no database, no request."""
+land's monster is paid - and (game 0.186.0) what a sign may say, and the
+first signs. Pure: no database, no request."""
 import json
+import math
 import random
 
 # The server_settings row the owner's settings live in.
@@ -187,3 +189,96 @@ def stirred_kill(settings):
     """(bag scale, XP scale) for a kill of the stirring land's own monster."""
     return (float(settings["bags_times"]) if settings["bags_on"] else 1.0,
             1.0 + (settings["xp_percent"] / 100.0 if settings["xp_on"] else 0.0))
+
+
+# =============================================================================
+# THE WORLD'S SIGNS (game 0.186.0)
+# =============================================================================
+# The owner: "if i could edit the signs freely as gm that would be even cooler
+# because then i could copy sign place and edit in game". The owner and the
+# co-owners place a sign where they stand, and edit, move, copy or take one
+# away, in the game; everybody in the area reads it.
+
+# The server_settings row whose value is the signs' version: one more with
+# every change anywhere, so a game hears on the broadcast poll that its
+# area's signs may have changed, and asks for them again.
+SIGNS_KEY = "world_signs"
+# The row that says the first signs went in (schema.seed_signs()).
+SIGNS_SEEDED_KEY = "world_signs_seeded"
+# What one sign may hold: the game's sign shows a few short lines.
+SIGN_MOST_LETTERS = 200
+SIGN_MOST_LINES = 5
+# Signs in one area at the most - enough to tell a story, not a wall of them.
+SIGNS_AN_AREA = 50
+# Where a sign may stand: within this many pixels of an area's origin each
+# way (every area is far smaller).
+SIGN_REACH = 100000.0
+
+# THE FIRST SIGNS, written once (schema.seed_signs()): the town's way from
+# the shrine past its first fight (game 0.185.0), and the tax board. Agreed
+# with the owner, 5 Dec; from then on his to change in the game.
+STARTING_SIGNS = (
+    ("elusion", 1590.0, 770.0,
+     "The old shrine brought you here.\nThe people of this town never leave -\n"
+     "each day the same as the last.\nOnly the Kingdom's tax changes."),
+    ("elusion", 2250.0, 515.0,
+     "Something stirs ahead.\nLeft click to attack.\nRight click for your skill."),
+    ("elusion", 2060.0, 60.0,
+     "Monsters leave loot bags.\nWalk to one and press E to open it.\nPress I to open your bag."),
+    ("elusion", 470.0, 880.0,
+     "The bank, shop, smith and kitchen are here.\nThe portal to the north leads to the Big Field."),
+    ("elusion", 330.0, 640.0,
+     "By order of the Crown:\ntoday's tax is 7%."),
+)
+
+
+def sign_words(raw):
+    """(words, None) as a sign keeps them, or (None, why not). Line ends made
+    one kind, each line's trailing spaces and the empty lines round the words
+    taken off; at least a letter, SIGN_MOST_LETTERS at most, SIGN_MOST_LINES
+    lines, and nothing a screen cannot show (a control character)."""
+    if not isinstance(raw, str):
+        return None, "A sign's words must be text."
+    lines = [line.rstrip() for line in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and lines[0].strip() == "":
+        lines.pop(0)
+    while lines and lines[-1].strip() == "":
+        lines.pop()
+    words = "\n".join(lines)
+    if words == "":
+        return None, "A sign needs some words."
+    if len(words) > SIGN_MOST_LETTERS:
+        return None, "A sign holds %d letters at most." % SIGN_MOST_LETTERS
+    if len(lines) > SIGN_MOST_LINES:
+        return None, "A sign holds %d lines at most." % SIGN_MOST_LINES
+    for ch in words:
+        if ch != "\n" and (ord(ch) < 32 or 127 <= ord(ch) < 160):
+            return None, "A sign cannot show one of those letters."
+    return words, None
+
+
+def sign_spot(x, y):
+    """(x, y) as floats, or None: two numbers, neither past SIGN_REACH."""
+    try:
+        fx = float(x)
+        fy = float(y)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(x, bool) or isinstance(y, bool):
+        return None
+    if not (math.isfinite(fx) and math.isfinite(fy)) or abs(fx) > SIGN_REACH or abs(fy) > SIGN_REACH:
+        return None
+    return round(fx, 1), round(fy, 1)
+
+
+def sign_public(row):
+    """One sign as the game is told it."""
+    return {"id": int(row["id"]), "x": float(row["x"]), "y": float(row["y"]), "text": row["body"]}
+
+
+def signs_version_of(raw):
+    """The stored version, a whole number; 0 for none or one unreadable."""
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return 0

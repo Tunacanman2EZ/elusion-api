@@ -443,6 +443,26 @@ for label, path, before in (("booted by the old code", BOOTED, booted_before),
     # sqlite_sequence too, but for the ledger's own counter where it opened
     sequence = [r for r in after.get("sqlite_sequence", []) if r["name"] != "gold_ledger" or path == BOOTED]
     after["sqlite_sequence"] = sequence
+    # THE WORLD'S FIRST SIGNS (game 0.186.0, world/schema.seed_signs()): the
+    # first boot with world_signs puts them in, once, and writes the row that
+    # says so - the one write a boot makes besides the gold's. Checked here,
+    # then set aside for the rest.
+    from world import services as world_services
+    seeded = [r for r in after.get("server_settings", []) if r["key"] == world_services.SIGNS_SEEDED_KEY]
+    had_signs = before.get("world_signs", [])
+    added = [r for r in after.get("world_signs", []) if r not in had_signs]
+    check("%s: the first boot puts the world's first signs in, and says so once" % label,
+          [(r["area"], r["x"], r["y"], r["body"]) for r in added]
+          == [tuple(sign) for sign in world_services.STARTING_SIGNS] and len(seeded) == 1
+          and all(r in after.get("world_signs", []) for r in had_signs),
+          (len(added), seeded))
+    after["server_settings"] = [r for r in after.get("server_settings", [])
+                                if r["key"] != world_services.SIGNS_SEEDED_KEY]
+    after["world_signs"] = had_signs
+    counted = {r["name"]: r for r in before.get("sqlite_sequence", [])}
+    after["sqlite_sequence"] = [counted.get("world_signs", r) if r["name"] == "world_signs" else r
+                                for r in after["sqlite_sequence"]
+                                if r["name"] != "world_signs" or "world_signs" in counted]
     # A column a migration adds (combat_kills.death, 0.86.1) is new, not a
     # row touched: compare what each row held before, column by column.
     def held(table, got):

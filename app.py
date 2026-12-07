@@ -1163,6 +1163,7 @@ import players.schema as players_schema  # noqa: E402
 import trade.schema as trade_schema  # noqa: E402
 import saves.schema as saves_schema  # noqa: E402
 import world.schema as world_schema  # noqa: E402
+import world.services as world_services  # noqa: E402
 import chat.schema as chat_schema  # noqa: E402
 import moderation.schema as moderation_schema  # noqa: E402
 import friends.schema as friends_schema  # noqa: E402
@@ -2211,6 +2212,10 @@ def init_db():
     chat_schema.upgrade(db, add_column=_migrate_add_column)
     trade_schema.upgrade(db, add_column=_migrate_add_column)
     minigames_schema.upgrade(db, add_column=_migrate_add_column)
+
+    # THE WORLD'S FIRST SIGNS (game 0.186.0): the town's, put in once - the
+    # first boot with world_signs - and the owner's to change from then on.
+    world_schema.seed_signs(db, int(time.time()), world_services.STARTING_SIGNS, world_services.SIGNS_SEEDED_KEY)
 
     _migrate_seed_gold_ledger(db)
     _migrate_seed_lusion_ledger(db)
@@ -7303,6 +7308,9 @@ _WORLD = world_package.register(
     # handed what this hands back.
     events=lambda: world_events,
     insights=lambda: land_insights,
+    # THE WORLD'S SIGNS (game 0.186.0): a sign stands only in one of the
+    # game's areas.
+    areas=lambda: gamedata.AREAS,
 )
 WORLD_KEY = world_package.WORLD_KEY
 LANDS = world_package.LANDS
@@ -7488,6 +7496,10 @@ def read_broadcasts():
         "chat_news": _poll_part(db, missing, "chat_news", lambda: _chat_news(db, uid)),
         # WHAT IS WAITING ON YOUR ANSWER. See _waiting_asks().
         "asks": _poll_part(db, missing, "asks", lambda: _waiting_asks(db, uid)),
+        # THE WORLD'S SIGNS' VERSION (game 0.186.0, world/): one more with
+        # every sign placed, changed or taken away, so a game asks for its
+        # area's signs again when it moves - and only then.
+        "signs": _poll_part(db, missing, "signs", lambda: _WORLD.signs_version(), fallback=None),
         # LINES WAITING FOR STAFF, for staff only - a report nobody sees is a
         # report nobody reads. 0 for everyone else, not absent. AND HOW MANY
         # PLAYERS THOSE LINES ARE ABOUT, which is the number on the Staff

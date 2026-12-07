@@ -57,6 +57,7 @@ GET /api/trade/history  trade_history  auth  rank=-  fresh=-  lock=yes  doc=yes
 GET /api/world/events/active  read_active_events  auth  rank=-  fresh=-  lock=yes  doc=yes
 GET /api/world/events/report  read_event_report  auth  rank=coowner  fresh=-  lock=yes  doc=yes
 GET /api/world/events/schedule  read_event_schedule  auth  rank=coowner  fresh=-  lock=yes  doc=yes
+GET /api/world/signs  read_signs  auth  rank=-  fresh=-  lock=yes  doc=yes
 GET /apidocs/  flasgger.apidocs  open  rank=-  fresh=-  lock=yes  doc=yes
 GET /apidocs/index.html  flasgger.<lambda>  open  rank=-  fresh=-  lock=yes  doc=no
 GET /apispec_1.json  flasgger.apispec_1  open  rank=-  fresh=-  lock=yes  doc=yes
@@ -169,6 +170,8 @@ POST /api/trade/update  trade_update  auth  rank=-  fresh=-  lock=yes  doc=yes
 POST /api/world/events  schedule_event  auth  rank=coowner  fresh=yes  lock=yes  doc=yes
 POST /api/world/events/cancel  cancel_event  auth  rank=coowner  fresh=yes  lock=yes  doc=yes
 POST /api/world/events/preview  preview_event  auth  rank=coowner  fresh=-  lock=yes  doc=yes
+POST /api/world/signs  place_sign  auth  rank=coowner  fresh=-  lock=yes  doc=yes
+POST /api/world/signs/<int:sign_id>/remove  remove_sign  auth  rank=coowner  fresh=-  lock=yes  doc=yes
 PUT /api/account/bank  write_bank  auth  rank=-  fresh=-  lock=yes  doc=yes
 PUT /api/account/lusions  write_lusions  auth  rank=-  fresh=-  lock=yes  doc=yes
 PUT /api/account/name-colour  set_name_colour  auth  rank=-  fresh=-  lock=yes  doc=yes
@@ -178,3 +181,4 @@ PUT /api/owner/economy/rules  set_economy_rule  auth  rank=owner  fresh=yes  loc
 PUT /api/player/status  write_player_status  auth  rank=-  fresh=-  lock=yes  doc=yes
 PUT /api/save  write_save  auth  rank=-  fresh=-  lock=yes  doc=yes
 PUT /api/staff/role  set_account_role  auth  rank=mod  fresh=yes  lock=yes  doc=yes
+PUT /api/world/signs/<int:sign_id>  edit_sign  auth  rank=coowner  fresh=-  lock=yes  doc=yes

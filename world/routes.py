@@ -1,6 +1,8 @@
 """world/routes.py - the edge: the owner's three routes for the stirring lands,
 as they were in app.py, and the stir itself - which land, when the next one
-begins - that every other area asks through what register() hands back.
+begins - that every other area asks through what register() hands back; and
+(game 0.186.0) the world's signs: everybody reads an area's, the owner and
+the co-owners place, change and take them away.
 
 register() is handed app.py's own pieces - it never imports app.py:
 
@@ -20,6 +22,9 @@ register() is handed app.py's own pieces - it never imports app.py:
                             kill's pay is times the events on now)
     insights                () -> the insights/ package's InsightsAPI, or
                             None (it chooses the land, and says why)
+    areas                   () -> the game's areas (gamedata's), by id: a
+                            sign stands only in one of them. Left out (a
+                            bare app), any area will do.
 
 The last two are ASKED ON EVERY USE: both are registered after this, at the
 end of app.py, and are handed what this hands back.
@@ -27,10 +32,19 @@ end of app.py, and are handed what this hands back.
 and HANDS BACK a namespace of what other areas ask of the world - the kill
 route what a kill pays (stir_for), the broadcast poll what the game is told
 (public), the events their guardrails (settings), the insights the next stir
-(next_stir) - which app.py keeps under the names it always called them by.
+(next_stir) - which app.py keeps under the names it always called them by -
+and the poll the signs' version (signs_version).
 
-THE ENDPOINT NAMES ARE app.py's - read_world, set_world, stir_world - and
-routes.lock holds them.
+THE ENDPOINT NAMES ARE app.py's - read_world, set_world, stir_world - and the
+signs' read_signs, place_sign, edit_sign and remove_sign; routes.lock holds
+them.
+
+THE SIGNS (game 0.186.0). GET /api/world/signs?area= for anybody signed in;
+POST /api/world/signs (place), PUT /api/world/signs/<id> (new words or a new
+spot) and POST /api/world/signs/<id>/remove for the owner and the co-owners -
+the bare 404 to anybody else, and no password again: a sign changes nothing
+anybody owns. Each change is a "sign" line in the moderation log and one more
+on the signs' version (services.SIGNS_KEY), which rides the broadcast poll.
 """
 import json
 import sqlite3
@@ -44,7 +58,7 @@ from .services import LANDS, WORLD_HUNT_WINDOW, WORLD_KEY, WORLD_LIMITS, WORLD_R
 
 
 def register(app, *, require_auth, require_owner, require_fresh_password, get_db, bad_request, get_setting,
-             set_setting, announce, log_staff_action, element_of, events, insights):
+             set_setting, announce, log_staff_action, element_of, events, insights, areas=None):
 
     def world_settings():
         """The owner's settings for the stirring lands: WORLD_DEFAULTS where
@@ -375,6 +389,226 @@ def register(app, *, require_auth, require_owner, require_fresh_password, get_db
         db.commit()
         return owner_payload(db), 200
 
+    # ---- THE WORLD'S SIGNS (game 0.186.0) ----
+
+    def signs_version():
+        """The signs' version: one more with every change. 0 when nothing was
+        ever changed or the row cannot be read - the poll must never fail."""
+        try:
+            return services.signs_version_of(get_setting(services.SIGNS_KEY))
+        except sqlite3.Error:
+            return 0
+
+    def bump_signs(by):
+        set_setting(services.SIGNS_KEY, str(signs_version() + 1), by)
+
+    def area_known(area):
+        known = areas() if areas is not None else None
+        return bool(area) and (known is None or area in known)
+
+    def no_such_sign():
+        return {"error": "Not Found", "message": "No such sign."}, 404
+
+    def read_signs():
+        """
+        The signs in one area: where each stands and what it says
+        ---
+        tags:
+          - World
+        parameters:
+          - in: header
+            name: Authorization
+            type: string
+            required: true
+            description: "Bearer <token>"
+          - in: query
+            name: area
+            type: string
+            required: true
+            description: The game's area id
+        responses:
+          200:
+            description: area, signs (id, x, y, text each) and v, the signs' version
+          400:
+            description: No such area
+          401:
+            description: Missing, invalid or expired token
+        """
+        area = str(request.args.get("area", "")).strip()
+        if not area_known(area):
+            return bad_request("No such area.")
+        db = get_db()
+        return {
+            "area": area,
+            "signs": [services.sign_public(row) for row in data.signs_in(db, area)],
+            "v": signs_version(),
+        }, 200
+
+    def place_sign():
+        """
+        Place a sign where the owner stands (owner and co-owners only)
+        ---
+        tags:
+          - World
+        parameters:
+          - in: header
+            name: Authorization
+            type: string
+            required: true
+            description: "Bearer <token>"
+          - in: body
+            name: body
+            required: true
+            schema:
+              type: object
+              properties:
+                area:
+                  type: string
+                x:
+                  type: number
+                y:
+                  type: number
+                text:
+                  type: string
+        responses:
+          200:
+            description: sign (id, x, y, text) and v
+          400:
+            description: No such area, no spot, words it cannot hold, or the area full of signs
+          401:
+            description: Missing, invalid or expired token
+          404:
+            description: Not the owner or a co-owner
+        """
+        payload = request.get_json(silent=True) or {}
+        area = str(payload.get("area", "")).strip()
+        if not area_known(area):
+            return bad_request("No such area.")
+        spot = services.sign_spot(payload.get("x"), payload.get("y"))
+        if spot is None:
+            return bad_request("A sign needs a spot: x and y.")
+        words, why = services.sign_words(payload.get("text"))
+        if words is None:
+            return bad_request(why)
+        db = get_db()
+        if data.signs_count(db, area) >= services.SIGNS_AN_AREA:
+            return bad_request("This area holds %d signs already - take one away first." % services.SIGNS_AN_AREA)
+        now = int(time.time())
+        sign_id = data.add_sign(db, area, spot[0], spot[1], words, now, g.user["username"])
+        bump_signs(g.user["username"])
+        log_staff_action(g.user, "sign", area, None, "placed sign %d: %s" % (sign_id, words.replace("\n", " / ")))
+        db.commit()
+        return {"sign": services.sign_public(data.sign_row(db, sign_id)), "v": signs_version()}, 200
+
+    def edit_sign(sign_id):
+        """
+        New words for a sign, or a new spot, or both (owner and co-owners only)
+        ---
+        tags:
+          - World
+        parameters:
+          - in: header
+            name: Authorization
+            type: string
+            required: true
+            description: "Bearer <token>"
+          - in: path
+            name: sign_id
+            type: integer
+            required: true
+          - in: body
+            name: body
+            required: true
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                x:
+                  type: number
+                y:
+                  type: number
+        responses:
+          200:
+            description: sign (id, x, y, text) and v
+          400:
+            description: Nothing to change, no spot, or words it cannot hold
+          401:
+            description: Missing, invalid or expired token
+          404:
+            description: No such sign, or not the owner or a co-owner
+        """
+        payload = request.get_json(silent=True) or {}
+        db = get_db()
+        row = data.sign_row(db, sign_id)
+        if row is None:
+            return no_such_sign()
+        words = row["body"]
+        x, y = float(row["x"]), float(row["y"])
+        said = []
+        if "text" in payload:
+            words, why = services.sign_words(payload.get("text"))
+            if words is None:
+                return bad_request(why)
+            said.append("new words: %s" % words.replace("\n", " / "))
+        if "x" in payload or "y" in payload:
+            spot = services.sign_spot(payload.get("x"), payload.get("y"))
+            if spot is None:
+                return bad_request("A sign needs a spot: x and y.")
+            x, y = spot
+            said.append("moved to %d, %d" % (round(x), round(y)))
+        if not said:
+            return bad_request("Nothing to change: send text, or x and y.")
+        data.change_sign(db, sign_id, x, y, words, int(time.time()), g.user["username"])
+        bump_signs(g.user["username"])
+        log_staff_action(g.user, "sign", row["area"], None, "sign %d, %s" % (int(sign_id), "; ".join(said)))
+        db.commit()
+        return {"sign": services.sign_public(data.sign_row(db, sign_id)), "v": signs_version()}, 200
+
+    def remove_sign(sign_id):
+        """
+        Take a sign away (owner and co-owners only)
+        ---
+        tags:
+          - World
+        parameters:
+          - in: header
+            name: Authorization
+            type: string
+            required: true
+            description: "Bearer <token>"
+          - in: path
+            name: sign_id
+            type: integer
+            required: true
+        responses:
+          200:
+            description: removed (the sign's id) and v
+          401:
+            description: Missing, invalid or expired token
+          404:
+            description: No such sign, or not the owner or a co-owner
+        """
+        db = get_db()
+        row = data.sign_row(db, sign_id)
+        if row is None:
+            return no_such_sign()
+        data.remove_sign(db, sign_id)
+        bump_signs(g.user["username"])
+        log_staff_action(g.user, "sign", row["area"], None,
+                         "took sign %d away: %s" % (int(sign_id), row["body"].replace("\n", " / ")))
+        db.commit()
+        return {"removed": int(sign_id), "v": signs_version()}, 200
+
+    app.add_url_rule("/api/world/signs", endpoint="read_signs",
+                     view_func=require_auth(read_signs), methods=["GET"])
+    app.add_url_rule("/api/world/signs", endpoint="place_sign",
+                     view_func=require_auth(require_owner(place_sign)), methods=["POST"])
+    app.add_url_rule("/api/world/signs/<int:sign_id>", endpoint="edit_sign",
+                     view_func=require_auth(require_owner(edit_sign)), methods=["PUT"])
+    app.add_url_rule("/api/world/signs/<int:sign_id>/remove", endpoint="remove_sign",
+                     view_func=require_auth(require_owner(remove_sign)), methods=["POST"])
+
     app.add_url_rule("/api/server/world", endpoint="read_world",
                      view_func=require_auth(require_owner(read_world)), methods=["GET"])
     app.add_url_rule("/api/server/world", endpoint="set_world",
@@ -384,4 +618,5 @@ def register(app, *, require_auth, require_owner, require_fresh_password, get_db
 
     return SimpleNamespace(settings=world_settings, land_hunts=land_hunts, pick_land=pick_land,
                            begin_stir=begin_stir, current_tick=current_world_tick, next_stir=world_next_stir,
-                           public=world_public, stir_for=world_stir_for, swell_for=world_swell_for)
+                           public=world_public, stir_for=world_stir_for, swell_for=world_swell_for,
+                           signs_version=signs_version)

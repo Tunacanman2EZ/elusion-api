@@ -1777,6 +1777,8 @@ rules = sorted(r.rule for r in app_a.url_map.iter_rules() if r.rule.startswith("
 check("a bare app has the packages' routes and nothing else",
       rules == sorted(["/api/server/stats", "/api/world/events/active", "/api/world/events/schedule", "/api/world/events",
                        "/api/world/events/cancel", "/api/world/events/preview", "/api/world/events/report",
+                       "/api/world/signs", "/api/world/signs", "/api/world/signs/<int:sign_id>",
+                       "/api/world/signs/<int:sign_id>/remove",
                        "/api/server/insights", "/api/kills", "/api/kills/everyone", "/api/friends",
                        "/api/friends/request", "/api/friends/respond", "/api/friends/remove",
                        "/api/fishing/catch", "/api/cooking/cook", "/api/loot/take", "/api/loot/bag",

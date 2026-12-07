@@ -620,6 +620,18 @@
   ],
   [
    "table",
+   "world_signs",
+   "world_signs",
+   "CREATE TABLE world_signs (\n            id          INTEGER PRIMARY KEY AUTOINCREMENT,\n            area        TEXT    NOT NULL,\n            x           REAL    NOT NULL,\n            y           REAL    NOT NULL,\n            body        TEXT    NOT NULL,\n            created_at  INTEGER NOT NULL,\n            updated_at  INTEGER NOT NULL,\n            updated_by  TEXT    NOT NULL DEFAULT ''\n        )"
+  ],
+  [
+   "index",
+   "idx_world_signs_area",
+   "world_signs",
+   "CREATE INDEX idx_world_signs_area ON world_signs(area)"
+  ],
+  [
+   "table",
    "chat_messages",
    "chat_messages",
    "CREATE TABLE chat_messages (\n            id         INTEGER PRIMARY KEY AUTOINCREMENT,\n            user_id    INTEGER NOT NULL,\n            username   TEXT    NOT NULL,\n            role       TEXT    NOT NULL DEFAULT 'player',\n            body       TEXT    NOT NULL,\n            created_at INTEGER NOT NULL,\n            -- WHICH CONVERSATION THIS LINE BELONGS TO.\n            --\n            -- ONE TABLE, NOT ONE PER CHANNEL. Every channel wants the same\n            -- columns, the same flood bucket, the same \"take that line down\"\n            -- and the same cursor; four tables would be four copies of all of\n            -- it, and the fourth would be the one that forgot the moderation.\n            --\n            -- target_id IS READ DIFFERENTLY PER CHANNEL, which is the only\n            -- awkward part of that choice and is worth the trade:\n            --   world     unused, 0\n            --   private   the account this was said TO\n            --   friends   unused, 0 - the audience is the author's friend list\n            --   guild     the guild, once guilds exist\n            channel    TEXT    NOT NULL DEFAULT 'world',\n            target_id  INTEGER NOT NULL DEFAULT 0,\n            -- A RELAYED PICTURE, by id into chat_images. Empty for a line that\n            -- is only words, which is nearly all of them.\n            image_id   TEXT    NOT NULL DEFAULT '', guild TEXT NOT NULL DEFAULT '', name_hue INTEGER,\n            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n        )"
@@ -7778,6 +7790,92 @@
    "indexes": [
     [
      "idx_world_events_window",
+     0,
+     "c",
+     0
+    ]
+   ]
+  },
+  "world_signs": {
+   "columns": [
+    [
+     0,
+     "id",
+     "INTEGER",
+     0,
+     null,
+     1
+    ],
+    [
+     1,
+     "area",
+     "TEXT",
+     1,
+     null,
+     0
+    ],
+    [
+     2,
+     "x",
+     "REAL",
+     1,
+     null,
+     0
+    ],
+    [
+     3,
+     "y",
+     "REAL",
+     1,
+     null,
+     0
+    ],
+    [
+     4,
+     "body",
+     "TEXT",
+     1,
+     null,
+     0
+    ],
+    [
+     5,
+     "created_at",
+     "INTEGER",
+     1,
+     null,
+     0
+    ],
+    [
+     6,
+     "updated_at",
+     "INTEGER",
+     1,
+     null,
+     0
+    ],
+    [
+     7,
+     "updated_by",
+     "TEXT",
+     1,
+     "''",
+     0
+    ]
+   ],
+   "foreign_keys": [],
+   "index_info": {
+    "idx_world_signs_area": [
+     [
+      0,
+      1,
+      "area"
+     ]
+    ]
+   },
+   "indexes": [
+    [
+     "idx_world_signs_area",
      0,
      "c",
      0
