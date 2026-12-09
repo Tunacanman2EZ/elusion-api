@@ -252,7 +252,7 @@ async def run(port, server):
           welcome == {"t": "welcome", "id": uid("presa"), "v": presence.SHARED_VERSION,
                       "books": presence.BOOKS, "x": presence.RELAY_VERSION,
                       "sh": presence.SERVER_HEALTH if presence.BOOKS else 0,
-                      "en": presence.RUN_VERSION, "hr": presence.HEALER_ROOMS,
+                      "en": presence.RUN_VERSION, "rm": presence.RUN_MERGES, "hr": presence.HEALER_ROOMS,
                       "dr": presence.DESCENT_ROOMS, "fr": presence.FORGE_ROOMS,
                       "ms": presence.MAGE_ROOMS, "cc": presence.CLOTH_ROOMS}, welcome)
     await a.close()
@@ -2925,6 +2925,29 @@ async def the_run_between_a_party():
             got_a = await collect(a)
             check("  a hit that is not three whole numbers in range, too many, or an unknown key: dropped (%d tries)"
                   % (len(bad) + 2), not runs(got_a), runs(got_a))
+
+            # SLIMES MERGE IN A PARTY (game 0.190.0): the leader's merges and
+            # what its merged slimes hold, passed on; anybody else's dropped.
+            check("the welcome says this server passes a party's merges ('rm')",
+                  welcome.get("rm") == presence.RUN_MERGES == 1, welcome)
+            merges = {"t": "en", "mg": [12, 7, 40, 7, 3, 9, 8191, 2], "bg": [12, 7, 2, 610, 300, 2, 0, 1, 5, 1]}
+            await a.send(json.dumps(merges))
+            got_b = await collect(b)
+            check("  the leader's merges and big slimes reach the party's other game",
+                  [(m.get("mg"), m.get("bg")) for m in runs(got_b)] == [(merges["mg"], merges["bg"])], got_b)
+            await b.send(json.dumps({"t": "en", "mg": [1, 1, 2, 1]}))
+            await b.send(json.dumps({"t": "en", "bg": [1, 1, 2, 10, 5, 0]}))
+            got_a = await collect(a)
+            check("  another game's merges or big slimes: dropped", not runs(got_a), got_a)
+            bad_mg = [[1, 2, 3], [presence.RUN_SLOTS, 1, 2, 1], [1, 1, presence.RUN_SLOTS, 1], [1, -1, 2, 1],
+                      [1, 1.5, 2, 1], [1, 1, 2, True], [1, 1, 2, 1] * (presence.RUN_MERGE_MOST // 4 + 1)]
+            for mg in bad_mg:
+                await a.send(json.dumps({"t": "en", "mg": mg}))
+            for bg in [[-1], [1.5], [0] * (presence.RUN_BIG_MOST + 1), "x"]:
+                await a.send(json.dumps({"t": "en", "bg": bg}))
+            got_b = await collect(b)
+            check("  a merge list not in fours, a slot past the swarm's, a number not whole or not >= 0, or too long:"
+                  " dropped (%d tries)" % (len(bad_mg) + 4), not runs(got_b), runs(got_b))
 
             e, _ = await enter(port, E, "endless", v=2, en=1, x=770.0, y=1100.0)
             await collect(e), await collect(a), await collect(b)

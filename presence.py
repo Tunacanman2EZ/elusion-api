@@ -775,7 +775,16 @@ RUN_BATCH_MOST = 700
 RUN_FULL_MOST = 12000
 RUN_PARTS_MOST = 64
 RUN_WHOLE = 2 ** 31
-RUN_LEADER_KEYS = ("r", "sp", "full", "part", "parts")
+# SLIMES MERGE IN A PARTY (game 0.190.0; the owner, of the marbled slimes in
+# party runs: "lets get it all done"). The leader's game decides every merge
+# and says it - "mg": [keeper slot, its batch, taken slot, its batch, ...] -
+# and now and then what its merged slimes hold - "bg": records the game
+# reads. Said in the welcome ("rm"): a game sends neither to a server that
+# does not say it, since one unknown key drops the whole message.
+RUN_MERGES = 1
+RUN_MERGE_MOST = 1024
+RUN_BIG_MOST = 2400
+RUN_LEADER_KEYS = ("r", "sp", "full", "part", "parts", "mg", "bg")
 RUN_KEYS = frozenset(("t", "to", "h", "me", "go", "need") + RUN_LEADER_KEYS)
 
 # THE SERVER OWNS THEIR HEALTH (game 0.87.0). Every monster's health is the
@@ -1765,6 +1774,15 @@ def clean_run(msg, leads):
         out.update({"full": msg["full"], "part": part, "parts": parts})
     elif "part" in msg or "parts" in msg:
         return None
+    if "mg" in msg:
+        merges = _whole_list(msg["mg"], RUN_MERGE_MOST, 0, RUN_WHOLE - 1)
+        if merges is None or len(merges) % 4 or any(merges[k] >= RUN_SLOTS for k in range(0, len(merges), 2)):
+            return None
+        out["mg"] = merges
+    if "bg" in msg:
+        if _whole_list(msg["bg"], RUN_BIG_MOST, 0, RUN_WHOLE - 1) is None:
+            return None
+        out["bg"] = msg["bg"]
     if "h" in msg:
         hits = msg["h"]
         if not isinstance(hits, list) or len(hits) > MAX_RUN_HITS:
@@ -2830,7 +2848,7 @@ class PresenceServer:
             print("[PRESENCE] could not read a party: %r" % exc, flush=True)
         await self._send(player, {"t": "welcome", "id": user_id, "v": SHARED_VERSION, "books": BOOKS,
                                   "x": RELAY_VERSION, "sh": SERVER_HEALTH if BOOKS else 0, "en": RUN_VERSION,
-                                  "hr": HEALER_ROOMS, "dr": DESCENT_ROOMS, "fr": FORGE_ROOMS,
+                                  "rm": RUN_MERGES, "hr": HEALER_ROOMS, "dr": DESCENT_ROOMS, "fr": FORGE_ROOMS,
                                   "ms": MAGE_ROOMS, "cc": CLOTH_ROOMS})
 
         try:

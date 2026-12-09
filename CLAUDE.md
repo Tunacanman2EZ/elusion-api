@@ -1834,6 +1834,28 @@ RUN BETWEEN A PARTY); test_presence.py P-21 and P-22 hold it.
   seated in its party's arena and plays a run of its own there, seeing its
   party walk about.
 
+## Slimes merge in a party: "mg" and "bg" (game 0.190.0)
+
+The owner, of the marbled slimes in party runs: "lets get it all done improve
+and upgrade as needed". Until 0.190.0 a party's swarm never merged - each
+game moves its own copy of the crowd, and copies that merged on their own
+would stop agreeing. Now the leader's copy decides every merge and says it.
+- **Two more of the leader's keys** (`RUN_LEADER_KEYS`): `"mg"`, its merges,
+  four whole numbers each - keeper slot, its batch, taken slot, its batch -
+  at most `RUN_MERGE_MOST` (1,024) numbers, a multiple of four, both slots
+  under `RUN_SLOTS`; and `"bg"`, its word on its merged slimes, whole numbers
+  >= 0, at most `RUN_BIG_MOST` (2,400), read by the game (swarm.gd
+  big_truths()). Anybody else's is dropped, as the line and the batches are.
+- **Said in the welcome, `"rm": 1` (`RUN_MERGES`).** A game sends neither to
+  a server that does not say it, because one unknown key drops the whole
+  message - its hits and batches with it.
+- test_presence.py P-22 (the merges and big slimes passed on, another game's
+  dropped, eleven bad lists dropped) and the welcome's exact keys in P-1.
+- **Deploy this first.** A 0.190.0 game against an older server hears no
+  "rm" and merges nothing in a party, as before; an older game against this
+  server sends none, and a 0.190.0 leader merges nothing while it is there
+  (its "me" has no sixth number).
+
 ## A crowd of 128: swarm.py, and what it changed (game 0.76.0)
 
 The owner, 22 Oct, of a 16x stress test: "i need absolute masterclass help to
