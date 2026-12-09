@@ -4222,3 +4222,26 @@ Also in game 0.186.0 (presence.py):
   a second while it heats - so its colour is the same on every screen. Kept
   last so every game's list keeps its order. test_presence.py.
 
+
+## Time played, and the account's day (8 Dec, game 0.189.0)
+
+The owner: "what if players want to know when they created their acc how long
+they have been playing also". The package `playtime/` (schema, services,
+data, routes, as playerstats/ is built):
+- Tables (playtime/schema.py): `play_time` (user_id PK, seconds, beat_at) and
+  `hero_play_time` (user_id, slot, seconds; PK user_id+slot).
+- Counted from the broadcast poll, the heartbeat: `playtime.count_beat()`
+  adds the seconds since the ACCOUNT's last beat - all of a gap up to
+  `PLAY_GAP_MOST` (45, the same line as ONLINE_WINDOW_SECONDS), none past
+  it, none for a first beat - to the account and to the slot the poll names
+  (`slot=`). A `_poll_part` of its own ("playtime"), so a failure never costs
+  the heartbeat. Beats close together count the clock once. The game never
+  says how long it played. Nothing before this version can be counted.
+- `GET /api/account/time` (any signed-in player, their own): `{created_at,
+  played, heroes: {"<slot>": seconds}, now}`; heroes lists only slots that
+  hold a character now. created_at is the users row's own.
+- Emptied with the account (accountdelete/data.py OWN_TABLES) and a
+  character's with the character (saves/data.py `drop()`): the next character
+  in that slot starts at nothing; the account keeps its total.
+- Tests: test_playtime.py (PT-1..7), test_packages.py (bare app, P-3t),
+  test_schema.json (made with --write-fixture), routes.lock.

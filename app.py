@@ -1163,6 +1163,7 @@ import players.schema as players_schema  # noqa: E402
 import trade.schema as trade_schema  # noqa: E402
 import saves.schema as saves_schema  # noqa: E402
 import world.schema as world_schema  # noqa: E402
+import playtime.schema as playtime_schema  # noqa: E402
 import world.services as world_services  # noqa: E402
 import chat.schema as chat_schema  # noqa: E402
 import moderation.schema as moderation_schema  # noqa: E402
@@ -1970,6 +1971,7 @@ def init_db():
     trade_schema.create(db)
     saves_schema.create(db)
     world_schema.create(db)
+    playtime_schema.create(db)
     chat_schema.create(db)
     moderation_schema.create(db)
     friends_schema.create(db)
@@ -7394,6 +7396,11 @@ def read_broadcasts():
     # Any that fails is left out and named here.
     missing = []
     uid = int(g.user["id"])
+    # TIME PLAYED (game 0.189.0, playtime/): this beat's seconds since the
+    # account's last, to the account and the character it names. A part of its
+    # own, so a failure here never costs the heartbeat.
+    _poll_part(db, missing, "playtime", lambda: playtime_package.count_beat(db, uid, playing, int(time.time())),
+               fallback=0, writes=True)
     # THE STIRRING LANDS, asked before the messages are read: a stir this poll
     # begins is announced in this poll's own answer.
     world = _poll_part(db, missing, "world", lambda: world_public(db), writes=True)
@@ -9037,6 +9044,7 @@ _backfill_owner_gifts()
 # Registered above ENTRY POINT, like every route.
 import playerstats  # noqa: E402
 import events as events_package  # noqa: E402
+import playtime as playtime_package  # noqa: E402
 
 playerstats.register(
     app,
@@ -9046,6 +9054,11 @@ playerstats.register(
     # Never counted as players: the owner and the co-owners, whoever is in.
     left_out_names=lambda: (OWNER_USERNAME,) + tuple(CO_OWNER_USERNAMES),
 )
+
+# TIME PLAYED (game 0.189.0) - the playtime/ package. GET /api/account/time:
+# when the account was made and how long it has played, the player's own. The
+# counting is the broadcast poll's (count_beat(), above).
+playtime_package.register(app, require_auth=require_auth, get_db=get_db)
 
 
 # =============================================================================

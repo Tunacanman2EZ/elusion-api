@@ -27,6 +27,8 @@ OWN_TABLES = (
     # A Healer's Run's runs (0.99.0) were left behind until game 0.120.0
     # added the best times beside them.
     "minigame_runs", "minigame_bests",
+    # Time played (game 0.189.0, playtime/).
+    "hero_play_time", "play_time",
 )
 
 

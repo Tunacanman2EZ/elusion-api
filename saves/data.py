@@ -179,13 +179,16 @@ def drop(db, user_id, slot):
     wrote is what is kept of this one. And its kill record: the next character
     in this slot starts its own.
 
+    AND ITS TIME PLAYED (game 0.189.0): the next character in the slot starts at
+    nothing; the account's own total keeps it.
+
     AND ITS MEAL AND ITS SMITH'S RANK (0.74.0), for the same reason: a Royal
     Smith's certification was earned by that character, with that character's
     gold, and a fresh level 1 in the same slot inherits neither it nor the
     tail end of a pie.
     """
     for table in ("carry_items", "skills", "consume_grants", "save_snapshots", "kill_tally",
-                  "food_buffs", "smith_ranks"):
+                  "food_buffs", "smith_ranks", "hero_play_time"):
         db.execute("DELETE FROM %s WHERE user_id = ? AND slot = ?" % table, (user_id, slot))
     db.execute("DELETE FROM loot_bags WHERE user_id = ? AND slot = ?", (user_id, slot))
     # Its minigame chests (game 0.93.4, loot/'s): a character made in the slot

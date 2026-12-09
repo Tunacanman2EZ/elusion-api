@@ -5,6 +5,7 @@ GET /  server_home  open  rank=-  fresh=-  lock=yes  doc=yes
 GET /api/account  read_account  auth  rank=-  fresh=-  lock=yes  doc=yes
 GET /api/account/email  get_account_email  auth  rank=-  fresh=-  lock=yes  doc=yes
 GET /api/account/google  google_status  auth  rank=-  fresh=-  lock=yes  doc=yes
+GET /api/account/time  read_play_time  auth  rank=-  fresh=-  lock=yes  doc=yes
 GET /api/auth/google/page  google_page  open  rank=-  fresh=-  lock=yes  doc=yes
 GET /api/auth/session  session_info  auth  rank=-  fresh=-  lock=yes  doc=yes
 GET /api/character  read_character  auth  rank=-  fresh=-  lock=yes  doc=yes

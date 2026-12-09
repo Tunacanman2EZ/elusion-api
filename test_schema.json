@@ -632,6 +632,24 @@
   ],
   [
    "table",
+   "play_time",
+   "play_time",
+   "CREATE TABLE play_time (\n            user_id  INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,\n            seconds  INTEGER NOT NULL DEFAULT 0,\n            beat_at  INTEGER NOT NULL DEFAULT 0\n        )"
+  ],
+  [
+   "table",
+   "hero_play_time",
+   "hero_play_time",
+   "CREATE TABLE hero_play_time (\n            user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n            slot     INTEGER NOT NULL,\n            seconds  INTEGER NOT NULL DEFAULT 0,\n            PRIMARY KEY (user_id, slot)\n        )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_hero_play_time_1",
+   "hero_play_time",
+   null
+  ],
+  [
+   "table",
    "chat_messages",
    "chat_messages",
    "CREATE TABLE chat_messages (\n            id         INTEGER PRIMARY KEY AUTOINCREMENT,\n            user_id    INTEGER NOT NULL,\n            username   TEXT    NOT NULL,\n            role       TEXT    NOT NULL DEFAULT 'player',\n            body       TEXT    NOT NULL,\n            created_at INTEGER NOT NULL,\n            -- WHICH CONVERSATION THIS LINE BELONGS TO.\n            --\n            -- ONE TABLE, NOT ONE PER CHANNEL. Every channel wants the same\n            -- columns, the same flood bucket, the same \"take that line down\"\n            -- and the same cursor; four tables would be four copies of all of\n            -- it, and the fourth would be the one that forgot the moderation.\n            --\n            -- target_id IS READ DIFFERENTLY PER CHANNEL, which is the only\n            -- awkward part of that choice and is worth the trade:\n            --   world     unused, 0\n            --   private   the account this was said TO\n            --   friends   unused, 0 - the audience is the author's friend list\n            --   guild     the guild, once guilds exist\n            channel    TEXT    NOT NULL DEFAULT 'world',\n            target_id  INTEGER NOT NULL DEFAULT 0,\n            -- A RELAYED PICTURE, by id into chat_images. Empty for a line that\n            -- is only words, which is nearly all of them.\n            image_id   TEXT    NOT NULL DEFAULT '', guild TEXT NOT NULL DEFAULT '', name_hue INTEGER,\n            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n        )"
@@ -4013,6 +4031,68 @@
     ]
    ]
   },
+  "hero_play_time": {
+   "columns": [
+    [
+     0,
+     "user_id",
+     "INTEGER",
+     1,
+     null,
+     1
+    ],
+    [
+     1,
+     "slot",
+     "INTEGER",
+     1,
+     null,
+     2
+    ],
+    [
+     2,
+     "seconds",
+     "INTEGER",
+     1,
+     "0",
+     0
+    ]
+   ],
+   "foreign_keys": [
+    [
+     0,
+     0,
+     "users",
+     "user_id",
+     "id",
+     "NO ACTION",
+     "CASCADE",
+     "NONE"
+    ]
+   ],
+   "index_info": {
+    "sqlite_autoindex_hero_play_time_1": [
+     [
+      0,
+      0,
+      "user_id"
+     ],
+     [
+      1,
+      1,
+      "slot"
+     ]
+    ]
+   },
+   "indexes": [
+    [
+     "sqlite_autoindex_hero_play_time_1",
+     1,
+     "pk",
+     0
+    ]
+   ]
+  },
   "ignores": {
    "columns": [
     [
@@ -5691,6 +5771,48 @@
      "INTEGER",
      1,
      null,
+     0
+    ]
+   ],
+   "foreign_keys": [
+    [
+     0,
+     0,
+     "users",
+     "user_id",
+     "id",
+     "NO ACTION",
+     "CASCADE",
+     "NONE"
+    ]
+   ],
+   "index_info": {},
+   "indexes": []
+  },
+  "play_time": {
+   "columns": [
+    [
+     0,
+     "user_id",
+     "INTEGER",
+     0,
+     null,
+     1
+    ],
+    [
+     1,
+     "seconds",
+     "INTEGER",
+     1,
+     "0",
+     0
+    ],
+    [
+     2,
+     "beat_at",
+     "INTEGER",
+     1,
+     "0",
      0
     ]
    ],

@@ -89,6 +89,8 @@ import minigames  # noqa: E402
 import minigames.schema as minigames_schema  # noqa: E402
 import googlesignin  # noqa: E402
 import googlesignin.schema as googlesignin_schema  # noqa: E402
+import playtime  # noqa: E402
+import playtime.schema as playtime_schema  # noqa: E402
 
 # Found, not listed: what app.py imports that has a routes.py (codemap.py).
 PACKAGES = tuple(name for name, _rows, _layers in codemap.feature_packages())
@@ -97,7 +99,7 @@ RUN_HERE = ("playerstats", "events", "insights", "killrecord", "friends", "gathe
             "chat", "trade", "kingdom", "world", "moderation", "staffdesk", "equipment", "consuming",
             "death", "bank", "carry", "skills", "saves", "status", "shop", "players", "switches", "kill",
             "ownertools", "accountsettings", "auth", "larder", "smith", "economyrules", "economywatch",
-            "serverhealth", "clienterrors", "accountdelete", "minigames", "googlesignin")
+            "serverhealth", "clienterrors", "accountdelete", "minigames", "googlesignin", "playtime")
 LANDS = {1: "dark", 2: "light", 3: "ice", 4: "wind", 5: "earth", 6: "fire", 7: "water"}
 
 passed = 0
@@ -1391,6 +1393,11 @@ def bare_app(name):
             row["role"] if row["role"] in RANKS else "player") >= RANKS.index(rank),
         name_hue_of=lambda row: None, needs_recovery_email=lambda row: False,
         mask_email=lambda address: "masked", dummy_hash="!")
+
+    # playtime/ (game 0.189.0): its tables made here, as init_db() makes them.
+    with sqlite3.connect(path) as made:
+        playtime_schema.create(made)
+    playtime.register(app, require_auth=require_auth, get_db=get_db)
     return app, said, logged, path
 
 
@@ -1778,6 +1785,8 @@ check("a bare app has the packages' routes and nothing else",
       rules == sorted(["/api/server/stats", "/api/world/events/active", "/api/world/events/schedule", "/api/world/events",
                        "/api/world/events/cancel", "/api/world/events/preview", "/api/world/events/report",
                        "/api/world/signs", "/api/world/signs", "/api/world/signs/<int:sign_id>",
+                       # playtime/ (game 0.189.0)
+                       "/api/account/time",
                        "/api/world/signs/<int:sign_id>/remove",
                        "/api/server/insights", "/api/kills", "/api/kills/everyone", "/api/friends",
                        "/api/friends/request", "/api/friends/respond", "/api/friends/remove",
@@ -4701,6 +4710,20 @@ check("  and the kingdom board's snapshot is its own app's: the second, asked wh
       board_b.get("total") == 0 and board_b.get("top") == [] and fresh.get("total") == 123, board_b)
 check("  and the carry is its own app's: what the first one's grants put in ann's bag is not in the second's",
       ann_carry(app_b) == [None] * 6 and ann_carry() != [None] * 6, ann_carry(app_b))
+# =============================================================================
+section("P-3t  playtime/ on its own")
+# TIME PLAYED (game 0.189.0): the route answers from the bare database, and a
+# beat counts on it as on the server's.
+pt_answer = client_a.get("/api/account/time", headers=who("ann")).get_json() or {}
+with sqlite3.connect(path_a) as pt_db:
+    pt_db.row_factory = sqlite3.Row
+    pt_id = int(pt_db.execute("SELECT id FROM users WHERE username = 'ann'").fetchone()["id"])
+    playtime.count_beat(pt_db, pt_id, 0, 1000)
+    playtime.count_beat(pt_db, pt_id, 0, 1020)
+    pt_played = int(pt_db.execute("SELECT seconds FROM play_time WHERE user_id = ?", (pt_id,)).fetchone()["seconds"])
+check("the account's day from its own users row, and a beat 20 s after the last counts 20",
+      pt_answer.get("played") == 0 and "created_at" in pt_answer and pt_played == 20, (pt_answer, pt_played))
+
 for path in (path_a, path_b):
     if os.path.exists(path):
         os.remove(path)
