@@ -371,6 +371,27 @@ STARTING_SIGNS = (
      "By order of the Crown:\ntoday's tax is 7%."),
 )
 
+# THE CROSSROADS' SIGNS (game 0.193.0's lands; the owner, 11 Dec: "now we need
+# to add some signs around the center"): the Big Field's middle, where you
+# arrive - one beside the arrival and one by each way out, naming the lands
+# that way. Put in once, by their own row (BIGFIELD_SIGNS_SEEDED_KEY), on a
+# server whose town signs went in before them; the owner's to change from
+# then on. Each stands on open floor, clear of the exits (tools/maps/
+# bigfield_build.json - checked when they were placed).
+BIGFIELD_SIGNS_SEEDED_KEY = "world_signs_seeded_bigfield"
+BIGFIELD_SIGNS = (
+    ("bigfield", 4392.0, 3552.0,
+     "The Crossroads.\nEvery land here is one element.\nPress M: the map colours and names them."),
+    ("bigfield", 4320.0, 2832.0,
+     "North: the Chasm.\nWater on this side of the rift,\nIce across it."),
+    ("bigfield", 4320.0, 4368.0,
+     "South: the Fortress.\nFire."),
+    ("bigfield", 3488.0, 3592.0,
+     "West: the Courts.\nWind in the halls, Light north of them.\nThe Crypt's skeletons to the south."),
+    ("bigfield", 5136.0, 3592.0,
+     "East: the Arena's skeletons.\nEarth to the north, Dark to the south.\nThe Descent's ladder leads down."),
+)
+
 
 def sign_words(raw):
     """(words, None) as a sign keeps them, or (None, why not). Line ends made

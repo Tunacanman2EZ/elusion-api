@@ -448,16 +448,20 @@ for label, path, before in (("booted by the old code", BOOTED, booted_before),
     # says so - the one write a boot makes besides the gold's. Checked here,
     # then set aside for the rest.
     from world import services as world_services
-    seeded = [r for r in after.get("server_settings", []) if r["key"] == world_services.SIGNS_SEEDED_KEY]
+    # AND THE CROSSROADS' (game 0.193.0), by their own row, after the town's.
+    seed_keys = (world_services.SIGNS_SEEDED_KEY, world_services.BIGFIELD_SIGNS_SEEDED_KEY)
+    seeded = [r for r in after.get("server_settings", []) if r["key"] in seed_keys]
     had_signs = before.get("world_signs", [])
     added = [r for r in after.get("world_signs", []) if r not in had_signs]
-    check("%s: the first boot puts the world's first signs in, and says so once" % label,
-          [(r["area"], r["x"], r["y"], r["body"]) for r in added]
-          == [tuple(sign) for sign in world_services.STARTING_SIGNS] and len(seeded) == 1
+    check("%s: the first boot puts the world's first signs in - the town's, then the Crossroads' - and says so once each"
+          % label,
+          sorted((r["area"], r["x"], r["y"], r["body"]) for r in added)
+          == sorted(tuple(sign) for sign in world_services.STARTING_SIGNS + world_services.BIGFIELD_SIGNS)
+          and sorted(r["key"] for r in seeded) == sorted(seed_keys)
           and all(r in after.get("world_signs", []) for r in had_signs),
           (len(added), seeded))
     after["server_settings"] = [r for r in after.get("server_settings", [])
-                                if r["key"] != world_services.SIGNS_SEEDED_KEY]
+                                if r["key"] not in seed_keys]
     after["world_signs"] = had_signs
     counted = {r["name"]: r for r in before.get("sqlite_sequence", [])}
     after["sqlite_sequence"] = [counted.get("world_signs", r) if r["name"] == "world_signs" else r

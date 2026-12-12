@@ -2218,6 +2218,10 @@ def init_db():
     # THE WORLD'S FIRST SIGNS (game 0.186.0): the town's, put in once - the
     # first boot with world_signs - and the owner's to change from then on.
     world_schema.seed_signs(db, int(time.time()), world_services.STARTING_SIGNS, world_services.SIGNS_SEEDED_KEY)
+    # AND THE CROSSROADS' (game 0.193.0): the Big Field's middle, once, by
+    # their own row - a server that put the town's in long ago gets them too.
+    world_schema.seed_signs(db, int(time.time()), world_services.BIGFIELD_SIGNS,
+                            world_services.BIGFIELD_SIGNS_SEEDED_KEY)
 
     _migrate_seed_gold_ledger(db)
     _migrate_seed_lusion_ledger(db)

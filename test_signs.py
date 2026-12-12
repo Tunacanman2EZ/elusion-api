@@ -133,6 +133,37 @@ app_module.init_db()
 check("and a sign the owner took away stays away after a boot",
       [s["id"] for s in read(PLAYER)[1].get("signs", [])] == [s["id"] for s in town[1:]])
 
+# THE CROSSROADS' SIGNS (game 0.193.0; the owner: "now we need to add some
+# signs around the center"): the Big Field's middle, once, by their own row.
+CROSSROADS = app_module.world_services.BIGFIELD_SIGNS
+code, body = read(PLAYER, "bigfield")
+middle = body.get("signs", [])
+check("the Big Field has the Crossroads' five signs: beside the arrival, and north, south, west and east",
+      code == 200 and [(s["x"], s["y"], s["text"]) for s in middle]
+      == [(x, y, words) for area, x, y, words in CROSSROADS if area == "bigfield"] and len(middle) == 5, middle)
+check("  each as a sign may be: its words held to the rules, its spot in reach",
+      all(app_module.world_services.sign_words(words)[0] == words
+          and app_module.world_services.sign_spot(x, y) == (x, y) for area, x, y, words in CROSSROADS))
+check("  around where you arrive (within 1,000 px of the Crossroads' arrival)",
+      all(abs(x - 4312) <= 1000 and abs(y - 3592) <= 1000 for area, x, y, words in CROSSROADS))
+rows_were = len(rows("SELECT id FROM world_signs WHERE area = 'bigfield'"))
+conn = sqlite3.connect(DB_PATH)
+conn.execute("DELETE FROM server_settings WHERE key = ?", (app_module.world_services.BIGFIELD_SIGNS_SEEDED_KEY,))
+conn.execute("DELETE FROM world_signs WHERE area = 'bigfield'")
+conn.commit()
+conn.close()
+app_module.init_db()
+check("  a server whose town signs went in long ago gets them on its next boot - and the town's none again",
+      len(read(PLAYER, "bigfield")[1].get("signs", [])) == 5 and rows_were == 5
+      and [s["id"] for s in read(PLAYER)[1].get("signs", [])] == [s["id"] for s in town[1:]])
+app_module.init_db()
+check("  once: a second boot adds none", len(read(PLAYER, "bigfield")[1].get("signs", [])) == 5)
+# The rest of this file reads the Big Field as an area with no signs.
+conn = sqlite3.connect(DB_PATH)
+conn.execute("DELETE FROM world_signs WHERE area = 'bigfield'")
+conn.commit()
+conn.close()
+
 
 # =============================================================================
 print("\n--- SG-2 everybody reads ---")

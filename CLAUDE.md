@@ -1368,6 +1368,20 @@ owner's yes. A kill's gold no longer comes as coins in a bag.
   load. Nothing is lost: a save's `gold` is ignored (saves/routes.py), so an
   older game's stale figure cannot write over it.
 
+## The Crossroads' signs (server only, after game 0.193.0)
+
+The owner: "now we need to add some signs around the center". Five signs
+round the Big Field's arrival (4312, 3592): one beside it (every land is one
+element; M shows the map's colours and names) and one to the north, south,
+west and east naming the lands that way. world/services.py
+`BIGFIELD_SIGNS`, put in ONCE by init_db like the town's, marked by their
+own server_settings row `world_signs_seeded_bigfield` - so a server whose
+town signs went in long ago still gets these, and the town's are not put
+back. Taking them away keeps them away; the owner edits them in the game
+like any sign. No game change: the game already asks for any area's signs.
+- Tests: test_signs.py (the Crossroads block after SG-1), test_schema.py
+  (both seed rows set aside; the first boot adds the town's and these).
+
 ## The Big Field trimmed, one land an area (game 0.193.0)
 
 The owner: "first i need to trim the large field by getting rid of all the
