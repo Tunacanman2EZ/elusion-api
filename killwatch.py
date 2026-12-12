@@ -85,6 +85,7 @@ a pager to scream about at 3am.
 """
 
 import argparse
+import json
 import os
 import sqlite3
 import sys
@@ -207,6 +208,43 @@ SWELL_MOST = 4
 SWELL_GRACE_SECONDS = 3600
 
 
+# THE DIFFICULTY DIALS (game 0.192.0): the owner's "more" puts that many of
+# each placed monster at its place in an area. This script cannot see when a
+# dial was set, so it allows, for every window, the most each area's dial says
+# now or said within the hour it last changed (world/services.py
+# more_allowed()) - which reads honest play as honest and only loosens H1 for
+# the monsters of a dialled area.
+DIALS_MORE_MOST = 16
+
+
+def _dial_extras(con):
+    """{enemy_id: how many more stand than are placed} from the dials row;
+    {} when there is none or it cannot be read."""
+    try:
+        row = con.execute("SELECT value FROM server_settings WHERE key = 'world_dials'").fetchone()
+        stored = json.loads(row[0]) if row and row[0] else {}
+    except (sqlite3.Error, ValueError, TypeError):
+        return {}
+    extras = {}
+    if not isinstance(stored, dict) or not isinstance(getattr(gamedata, "AREAS", None), dict):
+        return extras
+    for area, dial in stored.items():
+        if not isinstance(dial, dict):
+            continue
+        most = 1
+        for key in ("more", "more_was"):
+            value = dial.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                most = max(most, min(int(value), DIALS_MORE_MOST))
+        spawns = (gamedata.AREAS.get(area) or {}).get("spawns") if isinstance(gamedata.AREAS.get(area), dict) else None
+        if most <= 1 or not isinstance(spawns, list):
+            continue
+        for spot in spawns:
+            if isinstance(spot, dict) and spot.get("e"):
+                extras[spot["e"]] = extras.get(spot["e"], 0) + most - 1
+    return extras
+
+
 def _stir_spans(con):
     """{element: [(from, to)]} - each stir's time, its grace hour included,
     from world_ticks; {} when the table is not there."""
@@ -291,6 +329,7 @@ def analyze(con, window=KILL_WINDOW_SECONDS, respawn=KILL_RESPAWN_FLOOR_SECONDS)
     # --------------------------------------------------------------------- #
     if _GAMEDATA_OK:
         stir_spans = None
+        dial_extras = None
         for (user_id, enemy_id), times in by_user_enemy.items():
             enemy = gamedata.ENEMIES.get(enemy_id)
 
@@ -310,6 +349,9 @@ def analyze(con, window=KILL_WINDOW_SECONDS, respawn=KILL_RESPAWN_FLOOR_SECONDS)
             # would refuse a real fight, exactly as it would live.
             placed = gamedata.spawn_count_for(enemy_id) if gamedata.SPAWNS_EXPORTED else 0
             if placed > 0:
+                if dial_extras is None:
+                    dial_extras = _dial_extras(con)
+                placed += dial_extras.get(enemy_id, 0)
                 ceiling = _ceiling_for(placed, window, respawn)
                 spots = gamedata.swell_spots_for(enemy_id) if hasattr(gamedata, "swell_spots_for") else 0
                 swollen = _ceiling_for(placed + spots * (SWELL_MOST - 1), window, respawn)

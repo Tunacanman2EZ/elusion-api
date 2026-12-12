@@ -1368,6 +1368,51 @@ owner's yes. A kill's gold no longer comes as coins in a bag.
   load. Nothing is lost: a save's `gold` is ignored (saves/routes.py), so an
   older game's stale figure cannot write over it.
 
+## The difficulty dials: more of each, and tougher (game 0.192.0)
+
+The owner: "i should be able to increase difficulty freely and make the tests
+into real enemies so i do not have to place many enemies i could place 1 and
+get the same result by upping to desired difficulty". Two dials an area, on
+the GM panel's new Difficulty tab:
+- **"more"**, 1x to the area's top: (more - 1) of each placed monster that is
+  no boss stand beside it, built by the game running the area (swell.gd, the
+  same "#swell<n>" mark as a stir's swell) - real ones, shared and paid.
+  **The top is what a game draws**: DRAWN_MOST 640 (monstersync.gd
+  MAX_MONSTERS) // the area's placed monsters, at most MORE_MOST 16 - the
+  Field (27) and the town fight (3) go to 16x; the Big Field (536) cannot go
+  up at all. Bosses (slots_are_gear) are never counted or dialled.
+- **"tougher"**, 0% to TOUGHER_MOST 300%: more health and harder hits for
+  every monster there, applied by the games (the network costs nothing).
+- **world/services.py**: DIALS_KEY "world_dials" (one JSON row: area ->
+  more, tougher, more_was, at), dial_rooms(), dials_from(), dials_public(),
+  more_allowed() (a "more" turned down still allows what stood for
+  DIAL_GRACE_SECONDS, an hour), dial_change().
+- **POST /api/server/world/dials** `{"area", "more"?, "tougher"?}` -
+  set_dials, owner and co-owners, password again (routes.lock). GET
+  /api/server/world adds "dials" (every area: placed, top, more, tougher)
+  and "dial_limits". The broadcast poll's "world" always carries "dials"
+  ({area: {more, tougher, since}}, only areas dialled up) and "now".
+- **The games wait DIAL_SETTLE_SECONDS (15) after "since"** before acting:
+  presence.py reads the dials every DIALS_READ_SECONDS (5) and hands each
+  book its area's (set_dials(); combatbook AreaBook.more, .tougher), so the
+  books always know a dial before a monster is built or raised for it.
+- **The books** (combatbook.py): `_judge_swell()` takes a "#swell" monster
+  as on the map under the stir's rule OR the dial's (its spot's kind, no
+  boss, its number under `more`), in any area; `_toughened()` takes a
+  monster born, or raised ("mh"), with up to `tougher` times what it could
+  otherwise have had (a stir's, a boss's fight's).
+- **The kill ceiling** (kill/routes.py, `more_for` -> world/routes.py
+  more_for()): each spot of the enemy in a dialled area stands
+  more_allowed() of it; in the Big Field the bigger of that and the swell,
+  never both. killwatch.py allows the most each dial says or said
+  (_dial_extras(); it cannot see when).
+- Tests: test_world.py W-10 (rooms and tops, the route and its 400s, the
+  poll, the ceiling with its grace, presence's reading and hand-off),
+  test_combatbook.py CB-19, test_killwatch.py (a dialled burst).
+- **Deploy this first.** A 0.192.0 game against an older server hears no
+  "dials" and changes nothing; an older game against this server ignores
+  them (and a dial set then builds nothing on its side).
+
 ## The store sells iron to amethyst
 
 Decided by the owner on day 1: the general store stocks every weapon and armour

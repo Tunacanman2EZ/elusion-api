@@ -1301,6 +1301,76 @@ check("a run's area has no map, so its moves are not judged",
       and not endless.take_strikes())
 
 
+# =============================================================================
+section("CB-19 THE DIFFICULTY DIALS (game 0.192.0): MORE OF EACH, AND TOUGHER")
+# =============================================================================
+# The owner's "more" for an area puts (more - 1) of each placed monster beside
+# it, marked as a swell's; "tougher" lets them be born with more health.
+dial_spot = next(s for s in FIELD["spawns"] if gamedata.ENEMIES[s["e"]].get("grants_rewards")
+                 and not gamedata.ENEMIES[s["e"]].get("split_count"))
+dial_kind = dial_spot["e"]
+
+
+def dialled(book, monster_id, enemy_id, origin, now, **extra):
+    r = record(monster_id, enemy_id, origin=origin, x=dial_spot["x"] + 30, y=dial_spot["y"], **extra)
+    book.world(lead, {"ev": [{"k": "spawn", "r": r}]}, now)
+    return kinds(book.take()[1])
+
+
+book, lead = fresh_field(0.0)
+book.more = 3
+book.world(lead, {"full": True, "reset": True, "part": 0, "parts": 1,
+                  "spawn": [record(1, dial_kind, origin=dial_spot["o"])]}, 0.5)
+book.take()
+check("the Field at 3x: two more of a placed monster beside its spot, in an area with no stir at all - on the map",
+      dialled(book, 2, dial_kind, dial_spot["o"] + combatbook.SWELL_MARK + "1", 1.0) == []
+      and dialled(book, 3, dial_kind, dial_spot["o"] + combatbook.SWELL_MARK + "2", 1.0) == []
+      and not book.monsters[2].not_due and not book.monsters[3].not_due)
+check("  a third (its number is the dial): flagged",
+      dialled(book, 4, dial_kind, dial_spot["o"] + combatbook.SWELL_MARK + "3", 1.0) == ["unaccounted_spawn"])
+end = fight(book, lead, 2, gamedata.ENEMIES[dial_kind]["max_hp"], 2.0)
+book.world(lead, {"ev": [{"k": "die", "id": 2, "x": dial_spot["x"] + 30, "y": dial_spot["y"]}]}, end)
+book.tick(end + 5.0)
+kills, _ = book.take()
+check("  its death is AGREED, so it pays with kill receipts on, and leaves the spot's respawn clock alone",
+      [k["verdict"] for k in kills if k["enemy_id"] == dial_kind] == ["agreed"] and dial_spot["o"] not in book.deaths,
+      kills)
+plain, lead = fresh_field(0.0)
+plain.world(lead, {"full": True, "reset": True, "part": 0, "parts": 1,
+                   "spawn": [record(1, dial_kind, origin=dial_spot["o"])]}, 0.5)
+plain.take()
+check("  with no dial: flagged, as before",
+      dialled(plain, 2, dial_kind, dial_spot["o"] + combatbook.SWELL_MARK + "1", 1.0) == ["unaccounted_spawn"])
+ARENA = gamedata.AREAS.get("bossarena")
+if ARENA and ARENA.get("spawns"):
+    boss_spot = ARENA["spawns"][0]
+    arena = AreaBook("bossarena", ARENA)
+    arena.more = 3
+    r = record(2, boss_spot["e"], origin=boss_spot["o"] + combatbook.SWELL_MARK + "1", x=boss_spot["x"] + 30,
+               y=boss_spot["y"])
+    arena.world(lead, {"ev": [{"k": "spawn", "r": r}]}, 1.0)
+    check("  never a boss: a boss room stays one boss", kinds(arena.take()[1]) == ["unaccounted_spawn"])
+cat = gamedata.ENEMIES[dial_kind]["max_hp"]
+tough, lead = fresh_field(0.0)
+tough.tougher = 1.5
+check("50% tougher: born with half again its health, counted at it",
+      dialled(tough, 30, dial_kind, dial_spot["o"], 1.0, mh=int(cat * 1.5), hp=int(cat * 1.5)) == []
+      and tough.monsters[30].max_hp == int(cat * 1.5), tough.monsters.get(30) and tough.monsters[30].max_hp)
+tough.world(lead, {"ev": [{"k": "gone", "id": 30}]}, 1.0)
+check("  twice its health: more than the dial allows, flagged and counted at the catalogue's",
+      dialled(tough, 31, dial_kind, dial_spot["o"], 2.0, mh=cat * 2, hp=cat * 2) == ["max_hp_differs"]
+      and tough.monsters[31].max_hp == cat)
+tough.monsters[31].hp = cat - 5
+tough.world(lead, {"ev": [{"k": "mh", "id": 31, "mh": int(cat * 1.5), "hp": int(cat * 1.5) - 5}]}, 3.0)
+check("  turned up while it stood ('mh'): raised, the damage counted kept",
+      (tough.monsters[31].max_hp, tough.monsters[31].hp) == (int(cat * 1.5), int(cat * 1.5) - 5)
+      and not kinds(tough.take()[1]), (tough.monsters[31].max_hp, tough.monsters[31].hp))
+tough.tougher = 1.0
+tough.world(lead, {"ev": [{"k": "gone", "id": 31}]}, 4.0)
+check("  and with no dial, half again is flagged, as before",
+      dialled(tough, 32, dial_kind, dial_spot["o"], 5.0, mh=int(cat * 1.5)) == ["max_hp_differs"])
+
+
 print("\n" + "=" * 60)
 print("  %d passed, %d failed" % (passed, failed))
 print("=" * 60)

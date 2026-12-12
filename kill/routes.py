@@ -46,7 +46,7 @@ from . import data, services
 
 def register(app, *, require_auth, get_db, bad_request, parse_slot, max_slot, catalogue, stir_for, derived_stats,
              levelup_grant_id, proficient_amount, grant_skill_xp, post_broadcast, create_loot_bag,
-             note_refill, receipts_on, client_build, material_scale, gold_delta, swell_for=None):
+             note_refill, receipts_on, client_build, material_scale, gold_delta, swell_for=None, more_for=None):
 
     def combat_kill():
         """
@@ -179,6 +179,11 @@ def register(app, *, require_auth, get_db, bad_request, parse_slot, max_slot, ca
             size = swell_for(db, enemy_id) if swell_for is not None else 1
             standing = placed + catalogue.swell_spots_for(enemy_id) * (max(1, size) - 1) \
                 if hasattr(catalogue, "swell_spots_for") else placed
+            # THE DIFFICULTY DIALS (game 0.192.0): each spot in a dialled area
+            # holds its "more" of it - in the Big Field, the bigger of that
+            # and the swell, never both (world/routes.py more_for()).
+            if more_for is not None:
+                standing += max(0, int(more_for(db, enemy_id, size) or 0))
             ceiling = services.spawn_ceiling(standing)
             if recent >= ceiling:
                 # 429, matching the bucket above: this is "not yet", not "never".

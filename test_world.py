@@ -290,7 +290,9 @@ check("an effect switched off is sent as nothing: hits +0, health +0, speed +0, 
       world["hit"] == 0.0 and world["resist"] == 1.0 and world["health"] == 0.0 and world["speed"] == 0.0, world)
 client.post("/api/server/world", headers=auth(owner), json={"on": False})
 world = poll(player).get_json()["world"]
-check("switched off: no land", world == {"on": False, "tick": 0, "element": 0}, world)
+# THE DIFFICULTY DIALS (game 0.192.0) and the server's clock ride along whatever stirs.
+check("switched off: no land", {k: v for k, v in world.items() if k not in ("dials", "now")}
+      == {"on": False, "tick": 0, "element": 0} and world.get("dials") == {} and isinstance(world.get("now"), int), world)
 client.post("/api/server/world", headers=auth(owner), json={"on": True, "hit_on": True, "resist_on": True,
                                                           "health_on": True, "speed_on": True})
 sql("DROP TABLE world_ticks")
@@ -523,6 +525,124 @@ else:
           (res.status_code, res.get_json()))
     end_current(seconds_ago=world_services.SWELL_GRACE_SECONDS + 120)
     check("  an hour after its stir ends, 1 again", in_app(lambda db: app_module.world_swell_for(db, swelling)) == 1)
+reset_world()
+
+section("W-10  the difficulty dials (game 0.192.0)")
+# The owner: "i should be able to increase difficulty freely and make the tests
+# into real enemies so i do not have to place many enemies i could place 1 and
+# get the same result by upping to desired difficulty".
+sql("DELETE FROM server_settings WHERE key = ?", (world_services.DIALS_KEY,))
+rooms = world_services.dial_rooms(gamedata.AREAS, gamedata.ENEMIES)
+bosses = [a for a, area in gamedata.AREAS.items() if area.get("spawns")
+          and all(gamedata.ENEMIES.get(s.get("e"), {}).get("slots_are_gear") for s in area["spawns"])]
+check("the areas a dial may be set in: every one with a placed monster that is no boss, each held to what a game "
+      "draws (%d): %s" % (world_services.DRAWN_MOST, {a: r["top"] for a, r in sorted(rooms.items())}),
+      rooms and all(r["top"] == max(1, min(16, world_services.DRAWN_MOST // r["placed"])) for r in rooms.values())
+      and not any(a in rooms for a in bosses), (rooms, bosses))
+roomy = next((a for a in sorted(rooms) if rooms[a]["top"] >= 8), None)
+full = next((a for a in sorted(rooms) if rooms[a]["top"] == 1), None)
+
+
+def set_dial(body, token=None):
+    return client.post("/api/server/world/dials", headers=auth(token or owner), json=body)
+
+
+world = poll(player).get_json()["world"]
+check("  none set: the poll says none", world.get("dials") == {}, world.get("dials"))
+check("  and a player may not set one (the bare 404)", set_dial({"area": roomy or "field", "more": 2}, player).status_code == 404)
+if roomy is None:
+    print("  skip  the dials: this catalogue has no area with room for 8x")
+else:
+    res = set_dial({"area": roomy, "more": 8, "tougher": 50})
+    body = res.get_json() or {}
+    mine = next((d for d in body.get("dials", []) if d.get("area") == roomy), {})
+    check("%s at 8x and 50%% tougher: saved, and the owner's page shows it with its top" % roomy,
+          res.status_code == 200 and mine.get("more") == 8 and mine.get("tougher") == 50
+          and mine.get("top") == rooms[roomy]["top"] and mine.get("placed") == rooms[roomy]["placed"], (res.status_code, mine))
+    told = poll(player).get_json()["world"]
+    check("  every game hears it on the poll, with when it changed and the server's clock",
+          told.get("dials", {}).get(roomy, {}).get("more") == 8 and told["dials"][roomy]["tougher"] == 50
+          and abs(told["dials"][roomy]["since"] - time.time()) < 5 and abs(told.get("now", 0) - time.time()) < 5, told)
+    for bad, why in [({"area": roomy, "more": rooms[roomy]["top"] + 1}, "over its top"),
+                     ({"area": roomy, "more": 0}, "under 1"), ({"area": roomy, "more": 2.5}, "not whole"),
+                     ({"area": roomy, "tougher": 301}, "tougher over 300"), ({"area": roomy, "tougher": True}, "a bool"),
+                     ({"area": "nowhere", "more": 2}, "no such area"), ({"area": roomy}, "nothing to set"),
+                     ({"area": roomy, "speed": 2}, "no such dial"), ([1], "not an object")]:
+        check("  refused, %s" % why, set_dial(bad).status_code == 400, bad)
+    if full is not None:
+        res = set_dial({"area": full, "more": 2})
+        check("  %s has no room (%d placed): more stays 1, and the 400 says why" % (full, rooms[full]["placed"]),
+              res.status_code == 400 and "stays 1" in res.get_json()["message"], res.get_json())
+        check("  but it may be tougher", set_dial({"area": full, "tougher": 100}).status_code == 200)
+    # ---- the kill ceiling ----
+    here = next((e for e in sorted(gamedata.ENEMIES) if gamedata.ENEMIES[e].get("grants_rewards")
+                 and any(s.get("e") == e for s in gamedata.AREAS[roomy]["spawns"])), None)
+    spots = sum(1 for s in gamedata.AREAS[roomy]["spawns"] if s.get("e") == here)
+    check("the kill ceiling: %s stands 8 at each of its %d spots in %s - %d more than placed"
+          % (here, spots, roomy, spots * 7), in_app(lambda db: app_module.world_more_for(db, here, 1)) == spots * 7,
+          in_app(lambda db: app_module.world_more_for(db, here, 1)))
+    placed = gamedata.spawn_count_for(here)
+    import kill.services as kill_rules  # noqa: E402
+    plain = kill_rules.spawn_ceiling(placed)
+    dialled = kill_rules.spawn_ceiling(placed + spots * 7)
+    reset_world()
+    # No stir, so no swell: the dial alone.
+    client.post("/api/server/world", headers=auth(owner), json={"on": False})
+    sql("DELETE FROM kill_reports")
+    now = int(time.time())
+    for i in range(plain):
+        sql("INSERT INTO kill_reports (user_id, enemy_id, slot, at) VALUES (?, ?, 0, ?)", (player_id, here, now - 5))
+    res = kill(here)
+    check("  %d kills in the window, more than its spots could make undialled, and paid" % plain,
+          res.status_code == 200, (res.status_code, res.get_json()))
+    for i in range(dialled - plain - 1):
+        sql("INSERT INTO kill_reports (user_id, enemy_id, slot, at) VALUES (?, ?, 0, ?)", (player_id, here, now - 5))
+    res = kill(here)
+    check("  and still holds at what eight a spot could make (%d)" % dialled, res.status_code == 429,
+          (res.status_code, res.get_json()))
+    sql("DELETE FROM kill_reports")
+    set_dial({"area": roomy, "more": 2})
+    check("  turned down to 2x: what stood at 8 may still be met for the grace hour",
+          in_app(lambda db: app_module.world_more_for(db, here, 1)) == spots * 7)
+    stored = json.loads(sql("SELECT value FROM server_settings WHERE key = ?", (world_services.DIALS_KEY,))[0][0])
+    stored[roomy]["at"] -= world_services.DIAL_GRACE_SECONDS + 5
+    sql("UPDATE server_settings SET value = ? WHERE key = ?", (json.dumps(stored), world_services.DIALS_KEY))
+    check("  and after it, 2 a spot", in_app(lambda db: app_module.world_more_for(db, here, 1)) == spots)
+    boss = next((e for e in sorted(gamedata.ENEMIES) if gamedata.ENEMIES[e].get("slots_are_gear")), None)
+    check("  never a boss", boss is None or in_app(lambda db: app_module.world_more_for(db, boss, 1)) == 0)
+    # ---- presence reads them as the API does ----
+    now = time.time()
+    raws = [None, "{not json", json.dumps([]), json.dumps(stored),
+            json.dumps({roomy: {"more": 99, "tougher": 999, "more_was": 1, "at": 0}}),
+            json.dumps({roomy: {"more": 3, "tougher": 0, "more_was": 9, "at": int(now) - 10}}),
+            json.dumps({roomy: {"more": "lots", "tougher": True}})]
+    for raw in raws:
+        api = world_services.dials_from(raw, {a: {"placed": r["placed"], "top": 16} for a, r in rooms.items()})
+        expected = {a: (world_services.more_allowed(d, now), 1.0 + min(d["tougher"], 300) / 100.0)
+                    for a, d in api.items() if world_services.more_allowed(d, now) > 1 or d["tougher"] > 0}
+        check("presence.py reads the dials as the API does: %s" % (raw or "None")[:60],
+              presence.dials_from(raw, now) == expected, (presence.dials_from(raw, now), expected))
+    check("  and the two agree on the most and the grace",
+          presence.DIALS_MORE_MOST == world_services.MORE_MOST and presence.DIALS_TOUGHER_MOST == world_services.TOUGHER_MOST
+          and presence.DIAL_GRACE_SECONDS == world_services.DIAL_GRACE_SECONDS
+          and presence.DIALS_READ_SECONDS < world_services.DIAL_SETTLE_SECONDS)
+    # ---- and hands each book its area's ----
+    books_were = presence.BOOKS
+    presence.BOOKS = True
+    try:
+        hub = presence.PresenceServer(sweep_seconds=5, tick_seconds=5)
+        early = hub._book(roomy)
+        hub.set_dials({roomy: (4, 1.5)})
+        late = hub._book(roomy + "#2")
+        other_room = next((a for a in sorted(rooms) if a != roomy), None)
+        other_book = hub._book(other_room) if other_room else None
+        check("presence hands each book its area's dial - one standing, a second room's made later - and the "
+              "rest none", (early.more, early.tougher) == (4, 1.5) and (late.more, late.tougher) == (4, 1.5)
+              and (other_book is None or (other_book.more, other_book.tougher) == (1, 1.0)),
+              [(b.more, b.tougher) for b in (early, late, other_book) if b is not None])
+    finally:
+        presence.BOOKS = books_were
+sql("DELETE FROM server_settings WHERE key = ?", (world_services.DIALS_KEY,))
 reset_world()
 
 print("\n=== %d passed, %d failed ===" % (passed, failed))

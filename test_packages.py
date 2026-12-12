@@ -1805,6 +1805,8 @@ check("a bare app has the packages' routes and nothing else",
                        "/api/trade/confirm", "/api/trade/cancel", "/api/staff/trades", "/api/trade/history",
                        "/api/economy/kingdom", "/api/server/world", "/api/server/world",
                        "/api/server/world/stir", "/api/staff/ban", "/api/staff/kick", "/api/staff/unban",
+                       # THE DIFFICULTY DIALS (game 0.192.0, test_world.py W-10).
+                       "/api/server/world/dials",
                        "/api/staff/role", "/api/chat/report", "/api/report/player", "/api/staff/reports",
                        "/api/staff/reports/resolve", "/api/staff/mute", "/api/staff/unmute",
                        "/api/staff/users", "/api/staff/actions", "/api/staff/note",
@@ -2530,7 +2532,8 @@ check("  a setting that is not one, or out of its range, is the 400 it was",
       == "color is not a setting of the stirring lands")
 code, body = world_post("/api/server/world", {"on": False, "xp_on": True})
 check("  switched off: stored, still, on the moderation log handed in - and a kill is ordinary",
-      code == 200 and body.get("state") == {"on": False, "tick": 0, "element": 0}
+      code == 200 and {k: v for k, v in body.get("state", {}).items() if k not in ("dials", "now")}
+      == {"on": False, "tick": 0, "element": 0} and body["state"].get("dials") == {}
       and world_said[-1] == "The lands grow still." and app_a.config["staff_log"][-1] == "boss world server: on=False, xp_on=True"
       and stir_for("e4") == (1.0, 1.0), (body.get("state"), world_said, app_a.config["staff_log"][-1:]))
 code, body = world_post("/api/server/world", {"on": True})

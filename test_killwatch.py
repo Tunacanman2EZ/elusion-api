@@ -12,6 +12,7 @@ spawn-ceiling and reward-less checks run against the same numbers the server
 uses.
 """
 
+import json
 import os
 import sqlite3
 import subprocess
@@ -507,6 +508,35 @@ else:
           "spawn ceiling breached" in signals(swell_burst([(other, 890000, 910000)]), 9))
     check("  and long after its land's stir and grace hour: IMPOSSIBLE",
           "spawn ceiling breached" in signals(swell_burst([(land, 800000, 810000)]), 9))
+
+# THE DIFFICULTY DIALS (game 0.192.0): an area's "more" stands that many of
+# each placed monster; killwatch allows the most a dial says or said lately.
+check("killwatch's dial most is the live one", killwatch.DIALS_MORE_MOST == world_rules.MORE_MOST)
+field_enemy = next((e for e in sorted(gamedata.ENEMIES) if gamedata.ENEMIES[e].get("grants_rewards")
+                    and any(s.get("e") == e for s in (gamedata.AREAS.get("field") or {}).get("spawns", []))), None)
+if field_enemy is None:
+    print("  skip  the dials: this catalogue places nothing in the Field")
+else:
+    placed = gamedata.spawn_count_for(field_enemy)
+    plain = killwatch._ceiling_for(placed, killwatch.KILL_WINDOW_SECONDS, killwatch.KILL_RESPAWN_FLOOR_SECONDS)
+
+    def dial_burst(dials):
+        con = fresh(); add_user(con, 10, "dial")
+        con.execute("CREATE TABLE IF NOT EXISTS server_settings (key TEXT PRIMARY KEY, value TEXT)")
+        if dials is not None:
+            con.execute("INSERT INTO server_settings (key, value) VALUES ('world_dials', ?)", (json.dumps(dials),))
+        for i in range(plain + 2):
+            kill(con, 10, field_enemy, 900000 + i)
+        return killwatch.analyze(con)
+
+    check("a burst past the plain ceiling of a Field monster, the Field dialled to 4x: not flagged",
+          "spawn ceiling breached" not in signals(dial_burst({"field": {"more": 4}}), 10))
+    check("  turned back down lately - its old size still met: not flagged",
+          "spawn ceiling breached" not in signals(dial_burst({"field": {"more": 1, "more_was": 4}}), 10))
+    check("  with no dial: IMPOSSIBLE", "spawn ceiling breached" in signals(dial_burst(None), 10))
+    check("  another area's dial: IMPOSSIBLE",
+          "spawn ceiling breached" in signals(dial_burst({"elusion": {"more": 16}}), 10)
+          or any(s.get("e") == field_enemy for s in (gamedata.AREAS.get("elusion") or {}).get("spawns", [])))
 
 # --------------------------------------------------------------------------- #
 print("-" * 68)

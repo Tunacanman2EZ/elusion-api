@@ -6534,6 +6534,8 @@ kill_package.register(
     catalogue=gamedata,
     stir_for=lambda db, enemy_id: world_stir_for(db, enemy_id),
     swell_for=lambda db, enemy_id: world_swell_for(db, enemy_id),
+    # THE DIFFICULTY DIALS (game 0.192.0): how many more stand than are placed.
+    more_for=lambda db, enemy_id, swell: world_more_for(db, enemy_id, swell),
     derived_stats=_derived_stats,
     levelup_grant_id=LEVELUP_GRANT_ID,
     proficient_amount=proficient_amount,
@@ -7315,6 +7317,8 @@ _WORLD = world_package.register(
     # THE WORLD'S SIGNS (game 0.186.0): a sign stands only in one of the
     # game's areas.
     areas=lambda: gamedata.AREAS,
+    # THE DIFFICULTY DIALS (game 0.192.0) never count a boss.
+    enemies=lambda: gamedata.ENEMIES,
 )
 WORLD_KEY = world_package.WORLD_KEY
 LANDS = world_package.LANDS
@@ -7328,6 +7332,7 @@ world_next_stir = _WORLD.next_stir
 world_public = _WORLD.public
 world_stir_for = _WORLD.stir_for
 world_swell_for = _WORLD.swell_for
+world_more_for = _WORLD.more_for
 # The two owner's changes, as the routes are registered: test_world.py reads
 # their mark for asking the password again.
 set_world = app.view_functions["set_world"]

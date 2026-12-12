@@ -278,6 +278,8 @@ check("the routes that ask: ranks, bans, gold, levels, skills, items, rollback, 
                       "/api/server/minbuild", "/api/server/pvp", "/api/server/trade",
                       # The stirring lands' two switches (game 0.46.0, test_world.py).
                       "/api/server/world", "/api/server/world/stir",
+                      # The difficulty dials (game 0.192.0, test_world.py W-10).
+                      "/api/server/world/dials",
                       # Scheduling and calling off events (game 0.48.0, test_events.py).
                       "/api/world/events", "/api/world/events/cancel",
                       # The kill receipts' switch (game 0.57.0, test_receipts.py).

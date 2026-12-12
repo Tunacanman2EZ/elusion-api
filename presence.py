@@ -996,6 +996,66 @@ def swell_size():
     return swell_from(row["value"] if row is not None else None)
 
 
+# THE DIFFICULTY DIALS (game 0.192.0): the owner's "more" and "tougher" for an
+# area (world/services.py has the rules and holds them to each area's top when
+# they are set). Read here from the row itself, as the swell is; test_world.py
+# holds the two readings together. Each book gets its area's: how many of each
+# placed monster may stand (a lowered one's old size for DIAL_GRACE_SECONDS),
+# and how many times the health a monster may be born with.
+DIALS_MORE_MOST = 16
+DIALS_TOUGHER_MOST = 300
+DIAL_GRACE_SECONDS = 3600
+# Read this often - more often than the lands: a game acts on a change
+# DIAL_SETTLE_SECONDS (world/services.py, 15) after it, and the books must
+# have heard of it first.
+DIALS_READ_SECONDS = 5.0
+
+
+def _dial_number(value, low, high, fallback):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return fallback
+    return int(min(max(int(round(value)), low), high))
+
+
+def dials_from(raw, now=None):
+    """{area: (more, tougher times)} from the dials row's JSON (`raw`, or None
+    for no row), for each area dialled up; {} when it cannot be read."""
+    now = time.time() if now is None else now
+    try:
+        stored = json.loads(raw) if raw else {}
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(stored, dict):
+        return {}
+    out = {}
+    for area, dial in stored.items():
+        if not isinstance(area, str) or not isinstance(dial, dict):
+            continue
+        more = _dial_number(dial.get("more"), 1, DIALS_MORE_MOST, 1)
+        was = _dial_number(dial.get("more_was"), 1, DIALS_MORE_MOST, 1)
+        at = _dial_number(dial.get("at"), 0, 2 ** 40, 0)
+        tougher = _dial_number(dial.get("tougher"), 0, DIALS_TOUGHER_MOST, 0)
+        if now - at < DIAL_GRACE_SECONDS:
+            more = max(more, was)
+        if more > 1 or tougher > 0:
+            out[area] = (more, 1.0 + tougher / 100.0)
+    return out
+
+
+def world_dials(now=None):
+    """dials_from() of the row as it is now; {} when it cannot be read. Runs
+    in a thread."""
+    try:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT value FROM server_settings WHERE key = 'world_dials'").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
+    return dials_from(row["value"] if row is not None else None, now)
+
+
 def write_books(kills, flags, prune_before=None):
     """Write what the books found: kills as combat_kills rows, flags as
     combat_flags rows ((user_id, area, kind, count, detail, first_at, last_at)),
@@ -1835,6 +1895,10 @@ class PresenceServer:
         # The lands the books count stirred monsters for, and when last read.
         self.stirred = frozenset()
         self.swell = 1
+        # THE DIFFICULTY DIALS (game 0.192.0): area -> (more, tougher times),
+        # and when last read.
+        self.dials = {}
+        self._dials_at = -1e9
         self._stirred_at = -1e9
         # THE AURA'S HEALS not yet written: (user_id, slot, share).
         self._heals = []
@@ -2129,6 +2193,7 @@ class PresenceServer:
             book.run_brings = run_brings(place)
             book.stirred_lands = self.stirred
             book.swell = self.swell
+            book.more, book.tougher = self.dials.get(place, (1, 1.0))
             book.owns_health = True
             book.on_hit = lambda user_id, booked, claimed, boss, monster=None, element=None, room=area: \
                 self.dealt(room, user_id, booked, claimed, boss, monster, element)
@@ -2146,6 +2211,13 @@ class PresenceServer:
         for book in self.books.values():
             book.stirred_lands = self.stirred
             book.swell = self.swell
+
+    def set_dials(self, dials):
+        """THE DIFFICULTY DIALS (game 0.192.0): every book, and every one made
+        from now on, takes its area's, `dials` {area: (more, tougher times)}."""
+        self.dials = dict(dials)
+        for book in self.books.values():
+            book.more, book.tougher = self.dials.get(book.area, (1, 1.0))
 
     def _book_safely(self, what, *args):
         """THE BOOKS NEVER BREAK THE RELAY. Whatever a book cannot read, the
@@ -3305,6 +3377,12 @@ class PresenceServer:
                                  await asyncio.to_thread(swell_size))
             except Exception as exc:  # noqa: BLE001
                 print("[PRESENCE] could not read the stirring lands: %r" % exc, flush=True)
+        if now - self._dials_at >= DIALS_READ_SECONDS:
+            self._dials_at = now
+            try:
+                self.set_dials(await asyncio.to_thread(world_dials, now))
+            except Exception as exc:  # noqa: BLE001
+                print("[PRESENCE] could not read the difficulty dials: %r" % exc, flush=True)
         prune = None
         if now - self._pruned_at >= 3600.0:
             self._pruned_at = now

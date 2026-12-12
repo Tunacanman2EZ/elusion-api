@@ -142,6 +142,7 @@ POST /api/server/pvp  set_pvp  auth  rank=coowner  fresh=yes  lock=yes  doc=yes
 POST /api/server/receipts  set_receipts  auth  rank=coowner  fresh=yes  lock=yes  doc=yes
 POST /api/server/trade  set_trade  auth  rank=coowner  fresh=yes  lock=yes  doc=yes
 POST /api/server/world  set_world  auth  rank=coowner  fresh=yes  lock=yes  doc=yes
+POST /api/server/world/dials  set_dials  auth  rank=coowner  fresh=yes  lock=yes  doc=yes
 POST /api/server/world/stir  stir_world  auth  rank=coowner  fresh=yes  lock=yes  doc=yes
 POST /api/shop/buy  shop_buy  auth  rank=-  fresh=-  lock=yes  doc=yes
 POST /api/shop/sell  shop_sell  auth  rank=-  fresh=-  lock=yes  doc=yes

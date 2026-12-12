@@ -85,6 +85,12 @@ STIRRED_MAX_TIMES = 3
 # ("...#swell1"). They are judged by _judge_swell(), not against the map.
 SWELL_MARK = "#swell"
 SWELL_AREA = "bigfield"
+# THE DIFFICULTY DIALS (game 0.192.0): the owner's "more" for an area puts
+# (more - 1) of each placed monster that is not a boss beside it, in ANY area,
+# the same way and with the same mark - so a "#swell" monster is on the map
+# under the stir's rule or the dial's (_judge_swell()). And "tougher" lets a
+# monster there be born with up to that many times the health it could have
+# had otherwise (_toughened()); presence.py hands both to each area's book.
 # A RUN'S OWN MONSTERS (game 0.159.0): the Endless brings its elites and
 # bosses mid-run, anywhere in its arena, any number of times - no map holds
 # them. Their record says so ("rx": 1, BaseEnemy.net_props()), and a book whose
@@ -405,6 +411,12 @@ class AreaBook:
         # THE SWELL: how many of each stirring monster the Big Field may hold
         # (1: none added), as presence.py last read it (swell_size()).
         self.swell = 1
+        # THE DIFFICULTY DIALS (game 0.192.0): how many of each placed monster
+        # this area may hold (1: none added), and how many times the health
+        # its monsters may be born with (1.0: as ever) - as presence.py last
+        # read the owner's dials (dials_from()).
+        self.more = 1
+        self.tougher = 1.0
         # A RUN'S OWN MONSTERS: the enemy ids this area's run brings (the
         # Endless's elites and bosses); empty for every map.
         self.run_brings = frozenset()
@@ -649,7 +661,8 @@ class AreaBook:
                 m.splitter = (int(enemy["split_count"]), str(enemy["splits_into"]))
             if sent_max is not None and sent_max != max_hp:
                 if self._stirred_max(enemy, max_hp, sent_max) or self._scaled_boss(enemy, max_hp, sent_max) \
-                        or self._raised_run(enemy, props, max_hp, sent_max):
+                        or self._raised_run(enemy, props, max_hp, sent_max) \
+                        or self._toughened(enemy, max_hp, sent_max):
                     # BORN WHILE ITS LAND STIRS, with the health the stir gave
                     # it: counted at that, so its death agrees where the
                     # game's does.
@@ -698,7 +711,10 @@ class AreaBook:
         # by a stir that began while it stood (BaseEnemy.raise_for_stir).
         scaled = bool(enemy.get("slots_are_gear")) and catalogue_max <= new_max <= catalogue_max * BOSS_RAISED_MOST
         stirred = new_max > m.max_hp and self._stirred_max(enemy, catalogue_max, new_max)
-        if not (scaled or stirred):
+        # THE DIFFICULTY DIALS (game 0.192.0): "tougher" turned up while it
+        # stood raises it then (BaseEnemy.raise_for_tougher()).
+        toughened = new_max > m.max_hp and self._toughened(enemy, catalogue_max, new_max)
+        if not (scaled or stirred or toughened):
             self._flag(user_id, "max_hp_differs", "%s %d, the catalogue %d" % (m.enemy_id, new_max, catalogue_max),
                        now)
             return
@@ -720,6 +736,24 @@ class AreaBook:
         except (TypeError, ValueError):
             return False
         return element in self.stirred_lands and catalogue_max < sent_max <= catalogue_max * STIRRED_MAX_TIMES
+
+    def _toughened(self, enemy, catalogue_max, sent_max):
+        """Whether `sent_max` is a monster of a dialled-up area (THE DIFFICULTY
+        DIALS, game 0.192.0): more than the catalogue's and no more than
+        `tougher` times the most it could have had otherwise - a stir's, a
+        boss's fight's - and one for the rounding."""
+        if self.tougher <= 1.0:
+            return False
+        top = float(catalogue_max)
+        try:
+            element = int(enemy.get("element", 0) or 0)
+        except (TypeError, ValueError):
+            element = 0
+        if element in self.stirred_lands:
+            top *= STIRRED_MAX_TIMES
+        if enemy.get("slots_are_gear"):
+            top *= BOSS_RAISED_MOST
+        return catalogue_max < sent_max <= int(math.ceil(top * self.tougher)) + 1
 
     def _judge_spawn(self, m, enemy, props, now, kind):
         leader = self.leader_id if self.leader_id is not None else 0
@@ -780,7 +814,9 @@ class AreaBook:
     def _judge_swell(self, m, enemy, props, now, leader):
         """A SWELL MONSTER (game 0.97.1) is on the map when its spot is the
         Big Field's, holds this kind, its land is stirring (or did lately), and
-        its number is under the swell size - one at each such place at a
+        its number is under the swell size - or (THE DIFFICULTY DIALS, game
+        0.192.0) its spot is this area's, holds this kind, it is no boss and
+        its number is under the area's "more" - one at each such place at a
         time. Its death never moves the spot's respawn clock: that is the
         authored monster's (`deaths` is keyed by the spot's own origin)."""
         base, _mark, nth = m.origin.partition(SWELL_MARK)
@@ -790,8 +826,9 @@ class AreaBook:
             element = int(enemy.get("element", 0) or 0)
         except (TypeError, ValueError):
             number, element = 0, 0
-        if self.area != SWELL_AREA or spot is None or str(spot.get("e", "")) != m.enemy_id \
-                or element not in self.stirred_lands or not 1 <= number < self.swell:
+        stirred = self.area == SWELL_AREA and element in self.stirred_lands and 1 <= number < self.swell
+        dialled = 1 <= number < self.more and not enemy.get("slots_are_gear")
+        if spot is None or str(spot.get("e", "")) != m.enemy_id or not (stirred or dialled):
             m.not_due = True
             self._flag(leader, "unaccounted_spawn", "a swell %s the map does not allow (%r)"
                        % (m.enemy_id, m.origin[:80]), now)

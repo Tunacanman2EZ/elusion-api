@@ -36,6 +36,9 @@ WORLD_DEFAULTS = {
 # The most a swell may be: each monster and three more. The books, the kill
 # ceiling and killwatch allow for it (swell_spots_for(), SWELL_GRACE_SECONDS).
 SWELL_MOST = 4
+# Where a stir swells (gamedata.SWELL_AREA): the dials' kill ceiling counts
+# the bigger of the two there, never both.
+SWELL_AREA = "bigfield"
 # How long after its stir ends a land's swell may still be met: its monsters
 # leave once out of a fight, and kills report a moment later. presence.py's
 # STIR_GRACE_SECONDS is the same hour.
@@ -183,6 +186,143 @@ def public(row, settings, now):
         # than on a computer clock that may be minutes out.
         "now": int(now),
     }
+
+
+# =============================================================================
+# THE DIFFICULTY DIALS (game 0.192.0)
+# =============================================================================
+# The owner: "i should be able to increase difficulty freely and make the tests
+# into real enemies so i do not have to place many enemies i could place 1 and
+# get the same result by upping to desired difficulty". Two dials an area:
+#
+#   more     how many of each placed monster stand at its place, 1x to
+#            MORE_MOST - real ones, shared and paid, built by the game running
+#            the area beside each one (swell.gd), judged by the books as a
+#            swell's are (combatbook.py) and allowed for by the kill ceiling.
+#            Never a boss's (slots_are_gear): a boss room stays one boss.
+#   tougher  how much more health and harder hits every monster there has,
+#            0% to TOUGHER_MOST% - costs the network nothing.
+#
+# HELD TO WHAT A GAME CAN DRAW: a follower draws DRAWN_MOST monsters an area
+# at the most (monstersync.gd MAX_MONSTERS), so an area's "more" may go only as
+# high as its placed monsters times it fit: the Field's 27 to 16x, the Big
+# Field's 536 not at all (tougher still works there).
+DIALS_KEY = "world_dials"
+MORE_MOST = 16
+TOUGHER_MOST = 300
+DRAWN_MOST = 640
+# How long after "more" comes down its old size may still be met: the extra
+# monsters leave once out of a fight, and kills report a moment later - as a
+# stir's swell (SWELL_GRACE_SECONDS).
+DIAL_GRACE_SECONDS = 3600
+# A CHANGE WAITS THIS LONG BEFORE THE GAMES ACT ON IT: the books hear the
+# dials every DIALS_READ_SECONDS (presence.py), and a monster built - or made
+# tougher - before they heard would be one they cannot account for. The game
+# is told when each dial last changed ("since") and the server's clock.
+DIAL_SETTLE_SECONDS = 15
+
+
+def dial_rooms(areas, enemies=None):
+    """{area: {"placed", "top"}} for every area with a placed monster that is
+    not a boss: how many, and the most its "more" may be."""
+    enemies = enemies if isinstance(enemies, dict) else {}
+    rooms = {}
+    for area_id, area in (areas or {}).items():
+        spawns = area.get("spawns") if isinstance(area, dict) else None
+        if not isinstance(spawns, list):
+            continue
+        placed = sum(1 for spot in spawns if isinstance(spot, dict) and spot.get("e")
+                     and not (enemies.get(spot.get("e")) or {}).get("slots_are_gear"))
+        if placed > 0:
+            rooms[str(area_id)] = {"placed": placed, "top": max(1, min(MORE_MOST, DRAWN_MOST // placed))}
+    return rooms
+
+
+def _whole_or(value, low, high, fallback):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return fallback
+    return int(min(max(int(round(value)), low), high))
+
+
+def dials_from(raw, rooms):
+    """The owner's dials from the stored row: {area: {"more", "tougher",
+    "more_was", "at"}} for each area of `rooms` with one set, each held to
+    what it may be. {} for none, or a row that cannot be read."""
+    try:
+        stored = json.loads(raw) if raw else {}
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(stored, dict):
+        return {}
+    out = {}
+    for area, dial in stored.items():
+        if area not in rooms or not isinstance(dial, dict):
+            continue
+        more = _whole_or(dial.get("more"), 1, rooms[area]["top"], 1)
+        tougher = _whole_or(dial.get("tougher"), 0, TOUGHER_MOST, 0)
+        was = _whole_or(dial.get("more_was"), 1, MORE_MOST, 1)
+        at = _whole_or(dial.get("at"), 0, 2 ** 40, 0)
+        if more > 1 or tougher > 0 or was > 1:
+            out[area] = {"more": more, "tougher": tougher, "more_was": was, "at": at}
+    return out
+
+
+def dials_public(dials):
+    """What every game is told on the broadcast poll: {area: {"more",
+    "tougher", "since"}} for each area dialled up - nothing for one at 1x
+    and 0%. A game acts on a dial DIAL_SETTLE_SECONDS after its "since"."""
+    return {area: {"more": d["more"], "tougher": d["tougher"], "since": d["at"]} for area, d in sorted(dials.items())
+            if d["more"] > 1 or d["tougher"] > 0}
+
+
+def more_allowed(dial, now):
+    """How many of each placed monster may stand in a dialled area now: its
+    "more", or what it was if it came down within DIAL_GRACE_SECONDS."""
+    if not dial:
+        return 1
+    if int(now) - int(dial.get("at", 0)) < DIAL_GRACE_SECONDS:
+        return max(int(dial["more"]), int(dial.get("more_was", 1)))
+    return int(dial["more"])
+
+
+def dial_change(dials, rooms, payload, now):
+    """(`dials` with the owner's `payload` applied, None) - or (None, the
+    words of the 400). `payload` is {"area", "more"?, "tougher"?}."""
+    area = payload.get("area")
+    if not isinstance(area, str) or area not in rooms:
+        return None, "area is one of %s" % ", ".join(sorted(rooms))
+    unknown = sorted(set(payload) - {"area", "more", "tougher"})
+    if unknown:
+        return None, "%s is not a dial" % unknown[0]
+    if "more" not in payload and "tougher" not in payload:
+        return None, "send more, tougher or both"
+    top = rooms[area]["top"]
+    old = dict(dials.get(area) or {"more": 1, "tougher": 0, "more_was": 1, "at": 0})
+    new = dict(old)
+    if "more" in payload:
+        more = payload["more"]
+        if isinstance(more, bool) or not isinstance(more, (int, float)) or float(more) != int(more) \
+                or not 1 <= more <= top:
+            if top > 1:
+                return None, ("more is a whole number from 1 to %d here: %d monsters are placed, and a game "
+                              "draws %d at the most" % (top, rooms[area]["placed"], DRAWN_MOST))
+            return None, ("more stays 1 here: %d monsters are placed, and a game draws %d at the most"
+                          % (rooms[area]["placed"], DRAWN_MOST))
+        new["more"] = int(more)
+    if "tougher" in payload:
+        tougher = payload["tougher"]
+        if isinstance(tougher, bool) or not isinstance(tougher, (int, float)) or float(tougher) != int(tougher) \
+                or not 0 <= tougher <= TOUGHER_MOST:
+            return None, "tougher is a whole number from 0 to %d (percent)" % TOUGHER_MOST
+        new["tougher"] = int(tougher)
+    # WHAT WAS ALLOWED STAYS ALLOWED A WHILE (more_allowed()): a "more" come
+    # down may still be met, its monsters leaving once out of a fight. And
+    # "at" says when this dial changed, so the games wait DIAL_SETTLE_SECONDS.
+    new["more_was"] = more_allowed(old, now)
+    new["at"] = int(now)
+    changed = dict(dials)
+    changed[area] = new
+    return changed, None
 
 
 def stirred_kill(settings):

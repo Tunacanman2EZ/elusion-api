@@ -25,6 +25,9 @@ register() is handed app.py's own pieces - it never imports app.py:
     areas                   () -> the game's areas (gamedata's), by id: a
                             sign stands only in one of them. Left out (a
                             bare app), any area will do.
+    enemies                 () -> the catalogue's monsters (gamedata's), by
+                            id: THE DIFFICULTY DIALS (game 0.192.0) never
+                            count a boss. Left out, nothing is a boss.
 
 The last two are ASKED ON EVERY USE: both are registered after this, at the
 end of app.py, and are handed what this hands back.
@@ -36,8 +39,14 @@ route what a kill pays (stir_for), the broadcast poll what the game is told
 and the poll the signs' version (signs_version).
 
 THE ENDPOINT NAMES ARE app.py's - read_world, set_world, stir_world - and the
-signs' read_signs, place_sign, edit_sign and remove_sign; routes.lock holds
-them.
+signs' read_signs, place_sign, edit_sign and remove_sign, and (game 0.192.0)
+the dials' set_dials; routes.lock holds them.
+
+THE DIFFICULTY DIALS (game 0.192.0; services.py has the rules). POST
+/api/server/world/dials {"area", "more"?, "tougher"?} for the owner and the
+co-owners, the password again as the other world changes. Read with the rest
+of the world (GET /api/server/world, "dials"); every game hears them on the
+broadcast poll (the world's "dials"); the kill ceiling asks more_for().
 
 THE SIGNS (game 0.186.0). GET /api/world/signs?area= for anybody signed in;
 POST /api/world/signs (place), PUT /api/world/signs/<id> (new words or a new
@@ -58,7 +67,7 @@ from .services import LANDS, WORLD_HUNT_WINDOW, WORLD_KEY, WORLD_LIMITS, WORLD_R
 
 
 def register(app, *, require_auth, require_owner, require_fresh_password, get_db, bad_request, get_setting,
-             set_setting, announce, log_staff_action, element_of, events, insights, areas=None):
+             set_setting, announce, log_staff_action, element_of, events, insights, areas=None, enemies=None):
 
     def world_settings():
         """The owner's settings for the stirring lands: WORLD_DEFAULTS where
@@ -174,19 +183,68 @@ def register(app, *, require_auth, require_owner, require_fresh_password, get_db
             "%s: the least hunted in the last day." % LANDS.get(land, "").capitalize()
         return {"element": land, "name": LANDS.get(land, ""), "at": at, "reason": why}
 
+    # ---- THE DIFFICULTY DIALS (game 0.192.0) ----
+
+    def dial_rooms():
+        """{area: {"placed", "top"}}: the areas a dial may be set in."""
+        return services.dial_rooms(areas() if areas is not None else {}, enemies() if enemies is not None else {})
+
+    def world_dials():
+        """{area: {"more", "tougher", "more_was", "at"}} as the owner set
+        them; {} for none or a row that cannot be read."""
+        return services.dials_from(get_setting(services.DIALS_KEY), dial_rooms())
+
+    def public_dials():
+        """The dials every game is told; {} for anything that goes wrong."""
+        try:
+            return services.dials_public(world_dials())
+        except Exception:   # noqa: BLE001 - the heartbeat must outlive the dials
+            app.logger.exception("[WORLD] could not read the difficulty dials; none")
+            return {}
+
+    def world_more_for(db, enemy_id, swell=1):
+        """How many more of `enemy_id` may stand in the world than are placed,
+        for the dials (the kill ceiling's, kill/routes.py): at each of its
+        spots in a dialled area, more_allowed() less the one placed - and in
+        the Big Field, less the swell `swell` it already allows, the bigger
+        of the two standing. 0 for anything that goes wrong."""
+        try:
+            dials = world_dials()
+            if not dials:
+                return 0
+            if ((enemies() if enemies is not None else {}).get(enemy_id) or {}).get("slots_are_gear"):
+                return 0
+            known = areas() if areas is not None else {}
+            now = time.time()
+            extra = 0
+            for area, dial in dials.items():
+                more = services.more_allowed(dial, now)
+                spawns = (known.get(area) or {}).get("spawns") if isinstance(known.get(area), dict) else None
+                if more <= 1 or not isinstance(spawns, list):
+                    continue
+                spots = sum(1 for spot in spawns if isinstance(spot, dict) and spot.get("e") == enemy_id)
+                base = max(1, int(swell)) if area == services.SWELL_AREA else 1
+                extra += spots * (max(more, base) - base)
+            return extra
+        except Exception:   # noqa: BLE001 - a kill must outlive the world
+            app.logger.exception("[WORLD] could not read the dials for a kill; the plain ceiling")
+            return 0
+
     def world_public(db):
         """The world as the game needs it, on the broadcast poll: which land
         stirs, until when, and the numbers the game applies itself. "element"
-        0 for none - switched off, or anything at all going wrong."""
+        0 for none - switched off, or anything at all going wrong. And (game
+        0.192.0) "dials", every area's difficulty, whatever stirs."""
         try:
             settings = world_settings()
             row = current_world_tick(db, settings)
         except Exception:   # the heartbeat must outlive the world
             app.logger.exception("[WORLD] could not read the stirring lands; nothing stirs")
-            return {"on": False, "tick": 0, "element": 0}
+            return {"on": False, "tick": 0, "element": 0, "dials": public_dials(), "now": int(time.time())}
         if row is None:
-            return {"on": bool(settings["on"]), "tick": 0, "element": 0}
-        return services.public(row, settings, time.time())
+            return {"on": bool(settings["on"]), "tick": 0, "element": 0, "dials": public_dials(),
+                    "now": int(time.time())}
+        return dict(services.public(row, settings, time.time()), dials=public_dials())
 
     def world_stir_for(db, enemy_id):
         """(bag scale, XP scale) for a kill of `enemy_id`: the stirring land's,
@@ -257,8 +315,25 @@ def register(app, *, require_auth, require_owner, require_fresh_password, get_db
             # now".
             "next": upcoming,
             "limits": {k: [low, high] for k, (low, high, _) in WORLD_LIMITS.items()},
+            # THE DIFFICULTY DIALS (game 0.192.0): every area a dial may be
+            # set in, its placed monsters, the most its "more" may be, and
+            # where it stands.
+            "dials": owner_dials(),
+            "dial_limits": {"more": [1, services.MORE_MOST], "tougher": [0, services.TOUGHER_MOST],
+                            "drawn": services.DRAWN_MOST},
             "now": int(time.time()),
         }
+
+    def owner_dials():
+        try:
+            rooms = dial_rooms()
+            dials = services.dials_from(get_setting(services.DIALS_KEY), rooms)
+        except Exception:   # noqa: BLE001 - the owner's page must outlive the dials
+            app.logger.exception("[WORLD] could not read the difficulty dials")
+            return []
+        return [{"area": area, "placed": rooms[area]["placed"], "top": rooms[area]["top"],
+                 "more": (dials.get(area) or {}).get("more", 1), "tougher": (dials.get(area) or {}).get("tougher", 0)}
+                for area in sorted(rooms)]
 
     def read_world():
         """
@@ -386,6 +461,55 @@ def register(app, *, require_auth, require_owner, require_fresh_password, get_db
         tick = int(last["tick"]) + 1 if last is not None else 1
         begin_stir(db, tick, element, now, settings, g.user["username"])
         log_staff_action(g.user, "world", "server", None, "stirred the %s lands" % LANDS[element])
+        db.commit()
+        return owner_payload(db), 200
+
+    def set_dials():
+        """
+        Set an area's difficulty (owner and co-owners): "more" - how many of
+        each placed monster stand there, real ones, shared and paid - and
+        "tougher" - how much more health and harder hits its monsters have
+        ---
+        tags:
+          - Status
+        parameters:
+          - in: header
+            name: Authorization
+            type: string
+            required: true
+            description: "Bearer <token>"
+          - in: body
+            name: dial
+            schema:
+              type: object
+              required: [area]
+              properties:
+                area: {type: string, description: "an area with placed monsters, e.g. field"}
+                more: {type: integer, description: "1 to the area's top (16 at the most)"}
+                tougher: {type: integer, description: "0 to 300, percent"}
+        responses:
+          200:
+            description: The world, with the dials as they now stand
+          400:
+            description: An unknown area or dial, or a value out of its range
+          401:
+            description: Missing, invalid or expired token
+          404:
+            description: Not the owner
+        """
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return bad_request("send the area and its dials, e.g. {\"area\": \"field\", \"more\": 4}")
+        rooms = dial_rooms()
+        now = int(time.time())
+        changed, refusal = services.dial_change(world_dials(), rooms, payload, now)
+        if refusal is not None:
+            return bad_request(refusal)
+        db = get_db()
+        set_setting(services.DIALS_KEY, json.dumps(changed, sort_keys=True), g.user["username"])
+        dial = changed[payload["area"]]
+        log_staff_action(g.user, "world", "server", None,
+                         "dials %s: more %dx, tougher %d%%" % (payload["area"], dial["more"], dial["tougher"]))
         db.commit()
         return owner_payload(db), 200
 
@@ -615,8 +739,10 @@ def register(app, *, require_auth, require_owner, require_fresh_password, get_db
                      view_func=require_auth(require_owner(require_fresh_password(set_world))), methods=["POST"])
     app.add_url_rule("/api/server/world/stir", endpoint="stir_world",
                      view_func=require_auth(require_owner(require_fresh_password(stir_world))), methods=["POST"])
+    app.add_url_rule("/api/server/world/dials", endpoint="set_dials",
+                     view_func=require_auth(require_owner(require_fresh_password(set_dials))), methods=["POST"])
 
     return SimpleNamespace(settings=world_settings, land_hunts=land_hunts, pick_land=pick_land,
                            begin_stir=begin_stir, current_tick=current_world_tick, next_stir=world_next_stir,
                            public=world_public, stir_for=world_stir_for, swell_for=world_swell_for,
-                           signs_version=signs_version)
+                           signs_version=signs_version, dials=world_dials, more_for=world_more_for)
