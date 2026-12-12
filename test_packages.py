@@ -1019,7 +1019,8 @@ def bare_app(name):
         grant_skill_xp=app.config["skills_api"].grant_xp,
         post_broadcast=lambda body, kind="system", by="": told.append((kind, body[:60], by)) or len(told),
         create_loot_bag=app.config["loot"].create_bag, note_refill=refill_for("kill"),
-        receipts_on=lambda: switch_on("kill_receipts"), client_build=lambda: app.config.get("client_build", 7))
+        receipts_on=lambda: switch_on("kill_receipts"), client_build=lambda: app.config.get("client_build", 7),
+        gold_delta=ledger_delta)
 
     # ownertools/: the owner's gate lets in the carry's owners, so a check can
     # make ann a co-owner; the password asked again is the switches' header;
@@ -1513,12 +1514,15 @@ class KillCatalogue:
     def spawn_count_for(enemy_id):
         return {"bat": 1}.get(enemy_id, 0)
 
-    def roll_kill_rewards(self, enemy_id, class_id, bag_scale, xp_scale, material_drop_scale=1.0):
+    def roll_kill_rewards(self, enemy_id, class_id, bag_scale, xp_scale, material_drop_scale=1.0, *,
+                          gold_alone=False):
         self.rolls.append((enemy_id, class_id, bag_scale, xp_scale))
         self.material_scales.append(material_drop_scale)
+        self.gold_alone = gold_alone
         mythic = "meteorite" if enemy_id == "boss" else ""
+        # GOLD PER KILL (game 0.191.0): 12 gold for the purse, asked alone.
         return {"xp": int(40 * xp_scale), "attack_xp": 10, "pet_won": False, "mythic": mythic,
-                "contents": [{"item_id": mythic or "pebble", "quantity": 1}]}
+                "contents": [{"item_id": mythic or "pebble", "quantity": 1}], "gold": 12 if gold_alone else 0}
 
     @staticmethod
     def apply_xp(level, xp, to_next, gained):
@@ -3612,6 +3616,7 @@ around("DELETE FROM kill_reports WHERE user_id = 2; DELETE FROM kill_tally WHERE
        " WHERE user_id = 2 AND slot = 0; DELETE FROM consume_grants WHERE user_id = 2;")
 around("INSERT INTO kill_reports (user_id, slot, enemy_id, xp, at) VALUES (2, 0, 'slime', 1, ?)", [(now - 15 * 86400,)])
 slimes = ann_says("SELECT kills FROM kill_tally WHERE user_id = 2 AND slot = 0 AND enemy_id = 'slime'")[0][0]
+purse_before = ann_row("gold")
 code, body = slay("slime")
 check("kill: a slime paid - the catalogue's roll for a warrior, XP banked, no level, the bag stamped and stored",
       code == 200 and body.get("xp_gained") == 40 and body.get("xp") == 40 and body.get("level") == 4
@@ -3622,6 +3627,11 @@ check("kill: a slime paid - the catalogue's roll for a warrior, XP banked, no le
       == [(0, "pebble", 1)]
       and body.get("contents") == [{"item_id": "pebble", "quantity": 1, "position": 0}]
       and app_a.config["kill_rolls"][-1] == ("slime", "warrior", 1.0, 1.0) and ann_row("xp") == 40, body)
+check("  GOLD PER KILL (game 0.191.0): the roll asked with the gold alone, its 12 gold into the purse through the"
+      " ledger under 'loot', in the kill's commit - and said back",
+      app_a.config["kill_catalogue"].gold_alone is True and body.get("gold") == 12 and ann_row("gold") == purse_before + 12
+      and ann_says("SELECT delta, reason, detail FROM gold_ledger WHERE user_id = 2 AND slot = 0 ORDER BY rowid DESC"
+                   " LIMIT 1") == [(12, "loot", "kill slime")], (body.get("gold"), ann_row("gold"), purse_before))
 check("  the attack XP through the skills' grant, the class specialty applied, and the skill as it now stands",
       body.get("attack_xp_gained") == 15
       and ann_says("SELECT level, xp FROM skills WHERE user_id = 2 AND slot = 0 AND skill_id = 'attack'")

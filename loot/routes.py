@@ -179,11 +179,13 @@ def register(app, *, require_auth, get_db, bad_request, parse_stat, item_row, ow
                 # exists to not have. See app.py's gold_item_value().
                 credited = granted_qty * coin_value
 
-                # THE ONLY PLACE GOLD IS CREATED. Through gold_delta() rather
-                # than a bare UPDATE so the mint lands in the ledger in the same
-                # transaction as the balance - see gold_ledger in init_db(). If
-                # a second mint site is ever added it goes through there too, or
-                # the invariant stops meaning anything.
+                # ONE OF THE TWO PLACES LOOT GOLD IS CREATED. Through gold_delta()
+                # rather than a bare UPDATE so the mint lands in the ledger in
+                # the same transaction as the balance - see gold_ledger in
+                # init_db(). The other is a kill's own gold (game 0.191.0,
+                # kill/routes.py: "kill <enemy>"), which goes through it too;
+                # any new mint site must, or the invariant stops meaning
+                # anything. This one is coins left in a bag ("... from bag").
                 gold_delta(
                     db, user_id, slot, credited,
                     "loot", "%s x%d from bag %s" % (granted_id, granted_qty, bag_id),

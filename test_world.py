@@ -312,11 +312,12 @@ captured = []
 real_roll = gamedata.roll_kill_rewards
 
 
-def spy(enemy_id, class_id="", bag_scale=1.0, xp_scale=1.0, material_drop_scale=1.0):
+def spy(enemy_id, class_id="", bag_scale=1.0, xp_scale=1.0, material_drop_scale=1.0, **asked_too):
     # material_drop_scale (0.74.0) is the owner's economy number, not the
     # stirring lands': passed through as the kill route sent it.
     captured.append((enemy_id, bag_scale, xp_scale))
-    return real_roll(enemy_id, class_id, bag_scale, xp_scale, material_drop_scale=material_drop_scale)
+    # GOLD PER KILL (game 0.191.0): gold_alone passed through as sent.
+    return real_roll(enemy_id, class_id, bag_scale, xp_scale, material_drop_scale=material_drop_scale, **asked_too)
 
 
 def kill(enemy_id):

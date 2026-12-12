@@ -200,7 +200,8 @@ check("the purse rose by the coins once (%d)" % (4 * value),
       one("SELECT gold FROM saves WHERE user_id = ? AND slot = 0", (me,)) == gold_before + 4 * value,
       one("SELECT gold FROM saves WHERE user_id = ? AND slot = 0", (me,)) - gold_before)
 check("the ledger minted it once",
-      one("SELECT COUNT(*) FROM gold_ledger WHERE user_id = ? AND reason = 'loot'", (me,)) == 1)
+      one("SELECT COUNT(*) FROM gold_ledger WHERE user_id = ? AND reason = 'loot' AND detail LIKE '%from bag twice'",
+          (me,)) == 1)
 check("and the bag is gone", one("SELECT COUNT(*) FROM loot_bags WHERE bag_id = 'twice'") == 0)
 
 

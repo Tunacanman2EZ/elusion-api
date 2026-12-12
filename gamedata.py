@@ -1887,10 +1887,13 @@ def roll_mythic(enemy, class_id=""):
     return pool[_rng.randrange(len(pool))]
 
 
-def build_bag_contents(enemy):
-    """Port of BaseEnemy._build_bag_contents()."""
-    contents = []
-
+def roll_bag_gold(enemy):
+    """
+    The gold one bag of this enemy's holds, and the jackpot dice's multiplier
+    (1 for none): (amount, multiplier). Moved out of build_bag_contents() for
+    GOLD PER KILL (roll_kill_gold(), game 0.191.0); the same dice in the same
+    order, so a bag that still holds gold rolls exactly what it did.
+    """
     max_tier = int(enemy.get("max_loot_tier", 1))
 
     # Gold is guaranteed on every bag and has no rarity gate. That is
@@ -1917,6 +1920,12 @@ def build_bag_contents(enemy):
     sixes, multiplier = roll_gold_jackpot(max_tier)
     if multiplier > 1:
         gold_amount *= multiplier
+    return gold_amount, max(1, int(multiplier))
+
+
+def coins_for(gold_amount):
+    """A heap of gold as the bag cells that hold it."""
+    contents = []
     # PAID IN COINS, NOT IN ONE HEAP. See make_change() for why greedy is
     # exact here and what happens to a remainder.
     ladder = gold_denominations()
@@ -1933,6 +1942,44 @@ def build_bag_contents(enemy):
         )
         if has_item(gold_id):
             contents.append({"item_id": gold_id, "quantity": gold_amount})
+    return contents
+
+
+def roll_kill_gold(enemy, chance):
+    """
+    GOLD PER KILL (game 0.191.0; Lord, a player: "Since we have gold as a common
+    currency we should get gold per kill ... It feels like a chore to pick it up
+    everytime", and the owner's yes). The gold that used to come in a bag now
+    goes straight to the purse, on every kill - and THE SAME GOLD AS BEFORE:
+    a bag dropped `chance` of the time and held roll_bag_gold()'s heap, so a
+    kill now pays that heap times `chance`, at least 1. A tier-1 slime that
+    paid 2 to 50 three kills in ten pays 1 to 15 every kill.
+
+    THE JACKPOT STAYS AS RARE AS IT WAS: the dice roll on every kill, but a
+    hit pays only `chance` of the time - as often as a bag used to drop - and
+    then it pays the whole jackpot heap, exactly what that bag would have held.
+    (A hit that misses the gate pays the ordinary share.) That makes kills a
+    little richer than bags were, by the gate's (1 - chance) of the jackpots'
+    share: a few gold in a hundred at the tiers that have the dice.
+
+    0 for an enemy that never dropped a bag (chance 0).
+    """
+    if chance <= 0.0:
+        return 0
+    amount, multiplier = roll_bag_gold(enemy)
+    if multiplier > 1:
+        if _rng.random() < chance:
+            return int(amount)
+        amount //= multiplier
+    return max(1, int(round(amount * min(1.0, float(chance)))))
+
+
+def build_bag_contents(enemy, with_gold=True):
+    """Port of BaseEnemy._build_bag_contents(). `with_gold` False (GOLD PER
+    KILL, roll_kill_gold()): the items alone - the gold went to the purse."""
+    contents = []
+    if with_gold:
+        contents.extend(coins_for(roll_bag_gold(enemy)[0]))
 
     slot_fill_chance = float(enemy.get("slot_fill_chance", 0.0))
     slot_kind = "gear" if enemy.get("slots_are_gear", False) else "any"
@@ -2395,7 +2442,7 @@ def fold_coins(contents, cells=LOOT_BAG_CELLS):
 
 
 def roll_kill_rewards(enemy_id, class_id="", bag_scale=1.0, xp_scale=1.0, material_drop_scale=1.0,
-                      rare_odds_scale=1, pets=True):
+                      rare_odds_scale=1, pets=True, *, gold_alone=False):
     """
     The whole reward for one kill. Port of BaseEnemy._die() plus
     _roll_and_spawn_loot(), minus everything to do with spawning a node.
@@ -2421,7 +2468,14 @@ def roll_kill_rewards(enemy_id, class_id="", bag_scale=1.0, xp_scale=1.0, materi
           "mythic":     str,    the mythic item_id in the bag, or ""
           "materials":  [{"item_id": str, "quantity": int}, ...]  in the bag
           "contents":   [{"item_id": str, "quantity": int}, ...],
+          "gold":       int,    with gold_alone, the purse's; else 0
         }
+
+    gold_alone is GOLD PER KILL's (game 0.191.0, /api/combat/kill): the gold
+    is rolled on every kill (roll_kill_gold()) and returned to go to the
+    purse, and the bag holds the items alone - so a bag that would have held
+    nothing but gold is no bag at all. False (a minigame's chest, every older
+    caller) keeps the gold in the bag, as it always was.
 
     An empty `contents` is a normal outcome, not a failure - most kills drop
     nothing at all. A mythic, like a pet, makes a bag even when the bag roll
@@ -2456,10 +2510,11 @@ def roll_kill_rewards(enemy_id, class_id="", bag_scale=1.0, xp_scale=1.0, materi
     mythic = roll_mythic(enemy, class_id)
     if mythic:
         mythic = roll_quality(mythic)
+    gold = roll_kill_gold(enemy, chance) if gold_alone else 0
 
     contents = []
     if bag_drops or pet_won or mythic:
-        contents = build_bag_contents(enemy)
+        contents = build_bag_contents(enemy, with_gold=not gold_alone)
         if pet_won:
             contents.append({"item_id": pick_pet_id(enemy), "quantity": 1})
         if mythic:
@@ -2486,4 +2541,5 @@ def roll_kill_rewards(enemy_id, class_id="", bag_scale=1.0, xp_scale=1.0, materi
         "mythic": mythic,
         "materials": materials,
         "contents": contents,
+        "gold": gold,
     }

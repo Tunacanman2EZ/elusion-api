@@ -328,9 +328,10 @@ asked = []
 real_roll, real_value = gamedata.roll_kill_rewards, economyrules.value
 
 
-def spy(enemy_id, class_id="", bag_scale=1.0, xp_scale=1.0, material_drop_scale=1.0):
+def spy(enemy_id, class_id="", bag_scale=1.0, xp_scale=1.0, material_drop_scale=1.0, **asked_too):
     asked.append(material_drop_scale)
-    return real_roll(enemy_id, class_id, bag_scale, xp_scale, material_drop_scale=material_drop_scale)
+    # GOLD PER KILL (game 0.191.0): gold_alone passed through as sent.
+    return real_roll(enemy_id, class_id, bag_scale, xp_scale, material_drop_scale=material_drop_scale, **asked_too)
 
 
 gamedata.roll_kill_rewards = spy

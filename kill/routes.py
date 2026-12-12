@@ -46,7 +46,7 @@ from . import data, services
 
 def register(app, *, require_auth, get_db, bad_request, parse_slot, max_slot, catalogue, stir_for, derived_stats,
              levelup_grant_id, proficient_amount, grant_skill_xp, post_broadcast, create_loot_bag,
-             note_refill, receipts_on, client_build, material_scale, swell_for=None):
+             note_refill, receipts_on, client_build, material_scale, gold_delta, swell_for=None):
 
     def combat_kill():
         """
@@ -212,8 +212,12 @@ def register(app, *, require_auth, get_db, bad_request, parse_slot, max_slot, ca
         # its own chance times the owner's material_drop_scale. They join the
         # bag, or make one that holds only them - never more gold
         # (gamedata.roll_kill_rewards()).
+        # GOLD PER KILL (game 0.191.0): the gold no longer rides in the bag
+        # (gold_alone) - it is rolled for every kill and paid into the purse
+        # below, in this transaction; the bag holds the items alone, and a kill
+        # whose bag would have held nothing but gold drops none.
         rewards = catalogue.roll_kill_rewards(enemy_id, row["class_id"], bag_scale, xp_scale,
-                                              material_drop_scale=material_scale(db))
+                                              material_drop_scale=material_scale(db), gold_alone=True)
 
         level, xp, xp_to_next, levels_gained = catalogue.apply_xp(
             int(row["level"]), int(row["xp"]), int(row["xp_to_next"]), rewards["xp"]
@@ -280,6 +284,14 @@ def register(app, *, require_auth, get_db, bad_request, parse_slot, max_slot, ca
         data.record_kill(db, user_id, slot, enemy_id, dict(rewards, attack_xp=attack_gained),
                          level, now_ms // 1000)
 
+        # THE KILL'S GOLD, INTO THE PURSE IN THE SAME COMMIT as its XP and its
+        # record: a kill is never paid without being counted, nor counted
+        # without being paid. Through gold_delta(), the one place gold is
+        # minted, under the reason a bag's coins had ("loot") - so the ledger,
+        # the events' earned gold and the economy's watch read it as before.
+        gold = int(rewards.get("gold", 0) or 0)
+        purse = gold_delta(db, user_id, slot, gold, "loot", "kill %s" % enemy_id) if gold > 0 else None
+
         db.commit()
 
         # THE BAG IS STORED, and its id goes back with the contents. The client
@@ -327,6 +339,11 @@ def register(app, *, require_auth, get_db, bad_request, parse_slot, max_slot, ca
             "xp": xp,
             "xp_to_next": xp_to_next,
             "pet_won": rewards["pet_won"],
+            # GOLD PER KILL (game 0.191.0): what went into the purse, and the
+            # purse after it (None when nothing did). An older game reads
+            # neither, and its purse catches up at its next status read.
+            "gold": gold,
+            "purse": purse,
             # The mythic item_id in this bag, or "". The game celebrates on it.
             "mythic": mythic,
             "contents": stored,

@@ -744,6 +744,33 @@ finally:
     ENEMIES["darksprite"]["mythic_odds"] = _saved_odds["darksprite"]
 check("odds of 0 never pay", set(_quiet) == {""}, set(_quiet))
 
+# GOLD PER KILL (game 0.191.0). Asked with gold_alone, a kill's gold comes back
+# as "gold" for the purse and never as coins in the bag - and it is the same
+# gold, on average, as the bags used to hold. Seeded, so it is the same run
+# every time.
+_seeded_gold = _random.Random(191)
+gamedata._rng = _seeded_gold
+_COIN_WORTH = dict(gamedata.gold_denominations())
+_COIN_IDS = set(_COIN_WORTH)
+_coins_in_bags = 0
+_ratios = {}
+for _eid in ("bushmage", "darkslime"):
+    _n = 20000
+    _old = _new = 0
+    for _ in range(_n):
+        _r = gamedata.roll_kill_rewards(_eid, "warrior")
+        _old += sum(int(c["quantity"]) * _COIN_WORTH[c["item_id"]] for c in _r["contents"]
+                    if c["item_id"] in _COIN_IDS)
+        _g = gamedata.roll_kill_rewards(_eid, "warrior", gold_alone=True)
+        _new += int(_g["gold"])
+        _coins_in_bags += sum(1 for c in _g["contents"] if c["item_id"] in _COIN_IDS)
+    _ratios[_eid] = _new / float(max(1, _old))
+check("gold alone: a kill's gold is never coins in its bag", _coins_in_bags == 0, _coins_in_bags)
+check("  and it is the bags' gold, on average (within 6%%): %s" % {k: round(v, 3) for k, v in _ratios.items()},
+      all(0.94 <= v <= 1.06 for v in _ratios.values()), _ratios)
+_plain = gamedata.roll_kill_rewards("bushmage", "warrior")
+check("  asked without it, the roll is as it was: no gold of its own", _plain.get("gold", 0) == 0, _plain)
+
 gamedata._rng = _saved_rng
 
 print("\n" + "=" * 60)

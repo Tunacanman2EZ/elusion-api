@@ -86,6 +86,14 @@ def supply():
         conn.close()
 
 
+def supply_purse(name):
+    conn = db_conn()
+    try:
+        return conn.execute("SELECT gold FROM saves WHERE name = ?", (name,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
 def balanced(label):
     s = supply()
     check("invariant holds after %s" % label, s["balanced"],
@@ -195,23 +203,55 @@ ROSTER = sorted(e for e in gamedata.ENEMIES
                 if gamedata.ENEMIES[e].get("grants_rewards", True)
                 and gamedata.spawn_count_for(e) > 0) or ["windslime"]
 
-# Kill until a bag holds a gold pile. Bags are not guaranteed and neither is
-# their content, so this loops rather than assuming the first kill pays.
-found = None
+# GOLD PER KILL (game 0.191.0). A kill's gold goes straight into the purse,
+# through gold_delta() under 'loot', in the kill's own commit - it is no
+# longer a coin pile in a bag. Kill until one pays: not every kill does.
+paid = None
 for _n in range(80):
+    held_before = supply()
     body = client.post("/api/combat/kill", headers=H,
                        json={"slot": 0, "enemy_id": ROSTER[_n % len(ROSTER)]}).get_json() or {}
-    if not body.get("bag_id"):
-        continue
-    # MONEY BY WHAT THE SERVER PAYS FOR IT, not by "gold" in the id: since
-    # 0.74.0 the smith's Royal Gold is a material, not a coin.
-    piles = [c for c in body.get("contents", [])
-             if app_module.gold_item_value(str(c.get("item_id", ""))) > 0]
-    if piles:
-        found = (body["bag_id"], piles[0])
+    if int(body.get("gold", 0) or 0) > 0:
+        paid = (body, held_before)
         break
 
-check("a gold pile dropped within 80 kills", found is not None)
+check("a kill paid gold within 80 kills", paid is not None)
+
+if paid:
+    body, held_before = paid
+    gold = int(body["gold"])
+    after = supply()
+    check("the kill minted exactly its gold (%d)" % gold, after["minted"] - held_before["minted"] == gold,
+          "minted delta=%d" % (after["minted"] - held_before["minted"]))
+    check("held rose by the same amount", after["held"] - held_before["held"] == gold,
+          "held delta=%d" % (after["held"] - held_before["held"]))
+    check("and the answer says the purse it left", body.get("purse") == supply_purse("Ledger"), body.get("purse"))
+    check("no coin pile in its bag - the gold is not paid twice",
+          not any(app_module.gold_item_value(str(c.get("item_id", ""))) > 0 for c in body.get("contents", [])),
+          body.get("contents"))
+    conn = db_conn()
+    row = conn.execute("SELECT reason, delta, detail FROM gold_ledger ORDER BY id DESC LIMIT 1").fetchone()
+    conn.close()
+    check("the kill's mint was recorded with reason 'loot'",
+          row and row["reason"] == "loot" and int(row["delta"]) == gold and row["detail"].startswith("kill "),
+          dict(row) if row else None)
+
+balanced("a kill's mint")
+
+# COINS LEFT IN A BAG STILL MINT ON THE TAKE. Old bags, an Endless chest and
+# a GM's gift can still hold coins, so the take's mint is pinned too. The bag
+# is planted - bag contents are not supply, so planting one does not touch
+# the invariant; taking it is what mints.
+before = supply()
+conn = db_conn()
+me = conn.execute("SELECT id FROM users WHERE username = 'ledgerplayer'").fetchone()["id"]
+conn.execute("INSERT INTO loot_bags (bag_id, user_id, slot, enemy_id, created_at) VALUES ('ledgercoins', ?, 0,"
+             " 'test', ?)", (me, int(time.time())))
+conn.execute("INSERT INTO loot_bag_items (bag_id, position, item_id, quantity) VALUES ('ledgercoins', 0,"
+             " 'coppercoin', 3)")
+conn.commit()
+conn.close()
+found = ("ledgercoins", {"item_id": "coppercoin", "quantity": 3, "position": 0})
 
 if found:
     bag_id, pile = found

@@ -1328,6 +1328,46 @@ rarity but it should be super rewarding getting 1".
   bounds how many kills a modified client can claim, so it bounds its mythic
   rolls too, but it does not stop them.
 
+## Gold per kill: straight to the purse (game 0.191.0)
+
+Lord, a player, 9 Dec: "Since we have gold as a common currency we should get
+gold per kill ... It feels like a chore to pick it up everytime", and the
+owner's yes. A kill's gold no longer comes as coins in a bag.
+- **`gamedata.roll_kill_rewards(..., gold_alone=True)`** - keyword only, so
+  the minigames' `__defaults__[-2:] == (1, True)` check still holds - rolls
+  the kill's gold on its own (`roll_kill_gold()`) and returns it as `"gold"`;
+  the bag (`build_bag_contents(enemy, with_gold=False)`) holds only items,
+  materials, a pet and a mythic. Without it the roll is exactly as before
+  (the Endless chest, the pacing tests and every other caller).
+- **The same gold as before, on average.** A bag dropped `chance` of the time
+  and held `roll_bag_gold()`'s heap; a kill now pays that heap times `chance`,
+  at least 1, on every kill. The jackpot dice still roll, and a hit pays the
+  whole jackpot heap only `chance` of the time - as rare as before. 200,000
+  kills each: bushmage 62.00 vs 63.75, darkslime 407.8 vs 413.7, boss 3519 vs
+  3524 - kills are a hair richer (the gate's share of the jackpots).
+- **Far fewer bags.** A bag now drops only when it holds something: bushmage
+  30.6% of kills -> 9.6%, darkslime 30.3% -> 9.2%; a boss still always drops.
+- **The mint: `/api/combat/kill`** credits it through `gold_delta(db,
+  user_id, slot, gold, "loot", "kill <enemy>")` after `record_kill`, in the
+  kill's own commit, and answers `"gold"` and `"purse"` (the purse it left,
+  or null when there was no gold). `kill.register` takes `gold_delta` now.
+  Reason `"loot"`, so events/data.py's `EARNED_REASONS` count it as earned
+  gold and the gold-flow report puts it with bag coins. It is the second loot
+  mint site; loot/routes.py's take (coins still in old bags, a GM's gift) is
+  the first, and both go through `gold_delta()`.
+- Tests: test_loot.py (never coins in a gold-alone bag; within 6% of the
+  bags' gold, seeded), test_economy.py (a kill's mint keeps the invariant,
+  its ledger row, its "purse"; the bag take's mint on a planted coin bag),
+  test_packages.py (the bare app's kill pays 12 into the purse through the
+  ledger), test_concurrency.py CC-2 (counts its own bag's ledger row only).
+  The spies in test_events, test_world and test_larder pass `gold_alone`
+  through.
+- **Deploy this first.** A 0.191.0 game against an older server gets coins in
+  its bags, as before. An older game against this server gets its gold in the
+  purse with no "+gold" shown, and the purse on screen catches up at its next
+  load. Nothing is lost: a save's `gold` is ignored (saves/routes.py), so an
+  older game's stale figure cannot write over it.
+
 ## The store sells iron to amethyst
 
 Decided by the owner on day 1: the general store stocks every weapon and armour

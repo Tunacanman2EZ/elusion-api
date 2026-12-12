@@ -6547,6 +6547,8 @@ kill_package.register(
     # economyrules/ on every kill - imported at THE LARDER AND THE SMITH,
     # further down, so asked for when a kill lands.
     material_scale=lambda db: economyrules.value(db, "material_drop_scale"),
+    # GOLD PER KILL (game 0.191.0): a kill pays its gold into the purse.
+    gold_delta=gold_delta,
 )
 
 # Named here as well, for the suites and the notes that read them off this
