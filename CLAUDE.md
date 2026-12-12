@@ -1368,6 +1368,21 @@ owner's yes. A kill's gold no longer comes as coins in a bag.
   load. Nothing is lost: a save's `gold` is ignored (saves/routes.py), so an
   older game's stale figure cannot write over it.
 
+## The Big Field trimmed, one land an area (game 0.193.0)
+
+The owner: "first i need to trim the large field by getting rid of all the
+small boxs around the map", then "apply elements to each of those land and
+keep elemental monsters in those areas", "earth dousnt need two areas".
+Nothing in the server's code changed - only **gamedata.json**, the game's
+export: the Big Field's spawns (536 -> 445: the 66 small rooms round its
+edge are gone, and every area is one land - no electric or poison, no
+skeletons in the earth or fire packs, the arena the skeletons') and every
+enemy's placed_count, so the kill ceilings and the books follow the map.
+- **Deploy this first, and the game straight after.** The books judge every
+  Big Field monster against this map ("ysortworld/enemies/<land>_<n>_<kind>"
+  - renumbered); an older game's Big Field there is "not on the map", so its
+  kills there wait for the game's update with receipts on.
+
 ## The difficulty dials: more of each, and tougher (game 0.192.0)
 
 The owner: "i should be able to increase difficulty freely and make the tests
@@ -1379,8 +1394,9 @@ the GM panel's new Difficulty tab:
   same "#swell<n>" mark as a stir's swell) - real ones, shared and paid.
   **The top is what a game draws**: DRAWN_MOST 640 (monstersync.gd
   MAX_MONSTERS) // the area's placed monsters, at most MORE_MOST 16 - the
-  Field (27) and the town fight (3) go to 16x; the Big Field (536) cannot go
-  up at all. Bosses (slots_are_gear) are never counted or dialled.
+  Field (27) and the town fight (3) go to 16x; the Big Field (445 since
+  game 0.193.0) cannot go up at all. Bosses (slots_are_gear) are never
+  counted or dialled.
 - **"tougher"**, 0% to TOUGHER_MOST 300%: more health and harder hits for
   every monster there, applied by the games (the network costs nothing).
 - **world/services.py**: DIALS_KEY "world_dials" (one JSON row: area ->

@@ -206,7 +206,7 @@ def public(row, settings, now):
 # HELD TO WHAT A GAME CAN DRAW: a follower draws DRAWN_MOST monsters an area
 # at the most (monstersync.gd MAX_MONSTERS), so an area's "more" may go only as
 # high as its placed monsters times it fit: the Field's 27 to 16x, the Big
-# Field's 536 not at all (tougher still works there).
+# Field's 445 (game 0.193.0) not at all (tougher still works there).
 DIALS_KEY = "world_dials"
 MORE_MOST = 16
 TOUGHER_MOST = 300
