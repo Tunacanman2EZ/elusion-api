@@ -219,7 +219,17 @@ DIAL_GRACE_SECONDS = 3600
 # dials every DIALS_READ_SECONDS (presence.py), and a monster built - or made
 # tougher - before they heard would be one they cannot account for. The game
 # is told when each dial last changed ("since") and the server's clock.
-DIAL_SETTLE_SECONDS = 15
+#
+# THE COUNTDOWN (game 0.194.0; the owner: "need a countdown global for enemy
+# change in difficulty"): a minute, not the 15 s it was - every player online,
+# wherever they are, sees it count down at the top of the screen, and a game
+# hears the server every 10 s, so 15 s showed some of them only the last 5.
+# Until it is over the monsters stay as they were ("from"; before, an area
+# went plain while it waited), and when it lands everyone gets a banner.
+DIAL_SETTLE_SECONDS = 60
+# The books allow the higher of the old and the new level this long past the
+# countdown's end: a game's clock, or its poll, may run a little late.
+DIAL_LATE_SECONDS = 30
 
 
 def dial_rooms(areas, enemies=None):
@@ -246,8 +256,10 @@ def _whole_or(value, low, high, fallback):
 
 def dials_from(raw, rooms):
     """The owner's dials from the stored row: {area: {"more", "tougher",
-    "more_was", "at"}} for each area of `rooms` with one set, each held to
-    what it may be. {} for none, or a row that cannot be read."""
+    "more_was", "at", "from_more", "from_tougher"}} for each area of `rooms`
+    with one set, each held to what it may be. {} for none, or a row that
+    cannot be read. "from_*" (game 0.194.0): what the monsters acted on when
+    the dial last changed - what they act on until its countdown is over."""
     try:
         stored = json.loads(raw) if raw else {}
     except (ValueError, TypeError):
@@ -262,27 +274,80 @@ def dials_from(raw, rooms):
         tougher = _whole_or(dial.get("tougher"), 0, TOUGHER_MOST, 0)
         was = _whole_or(dial.get("more_was"), 1, MORE_MOST, 1)
         at = _whole_or(dial.get("at"), 0, 2 ** 40, 0)
-        if more > 1 or tougher > 0 or was > 1:
-            out[area] = {"more": more, "tougher": tougher, "more_was": was, "at": at}
+        from_more = _whole_or(dial.get("from_more"), 1, rooms[area]["top"], 1)
+        from_tougher = _whole_or(dial.get("from_tougher"), 0, TOUGHER_MOST, 0)
+        if more > 1 or tougher > 0 or was > 1 or from_more > 1 or from_tougher > 0:
+            out[area] = {"more": more, "tougher": tougher, "more_was": was, "at": at,
+                         "from_more": from_more, "from_tougher": from_tougher}
     return out
 
 
-def dials_public(dials):
+def dial_lands(dial):
+    """When a dial's countdown is over and the monsters act on it: on the
+    server's clock, DIAL_SETTLE_SECONDS after it changed."""
+    return int(dial.get("at", 0)) + DIAL_SETTLE_SECONDS
+
+
+def dial_acting(dial, now):
+    """(more, tougher) the monsters act on at `now`: the dial's own once its
+    countdown is over, what was before it ("from_*") until then; (1, 0) for
+    none."""
+    if not dial:
+        return 1, 0
+    if int(now) >= dial_lands(dial):
+        return int(dial["more"]), int(dial["tougher"])
+    return int(dial.get("from_more", 1)), int(dial.get("from_tougher", 0))
+
+
+def dial_counting(dial, now):
+    """Whether a dial's countdown is running: changed less than
+    DIAL_SETTLE_SECONDS ago, to something other than what stands."""
+    return int(now) < dial_lands(dial) \
+        and (int(dial.get("from_more", 1)), int(dial.get("from_tougher", 0))) != (int(dial["more"]), int(dial["tougher"]))
+
+
+def dials_public(dials, now):
     """What every game is told on the broadcast poll: {area: {"more",
-    "tougher", "since"}} for each area dialled up - nothing for one at 1x
-    and 0%. A game acts on a dial DIAL_SETTLE_SECONDS after its "since"."""
-    return {area: {"more": d["more"], "tougher": d["tougher"], "since": d["at"]} for area, d in sorted(dials.items())
-            if d["more"] > 1 or d["tougher"] > 0}
+    "tougher", "since", "lands"}} for each area dialled up, and (game
+    0.194.0) "from": {"more", "tougher"} for one whose countdown is running -
+    one turned back down to 1x and 0% among them, until it lands. Nothing
+    for an area at 1x and 0% with no countdown. A game acts on "from" until
+    "lands" (a game before 0.194.0 knows only "since": it acts on the new
+    DIAL_SETTLE_SECONDS of its own after it, and the books allow both)."""
+    out = {}
+    for area, d in sorted(dials.items()):
+        counting = dial_counting(d, now)
+        if not (d["more"] > 1 or d["tougher"] > 0 or counting):
+            continue
+        told = {"more": d["more"], "tougher": d["tougher"], "since": d["at"], "lands": dial_lands(d)}
+        if counting:
+            told["from"] = {"more": d["from_more"], "tougher": d["from_tougher"]}
+        out[area] = told
+    return out
 
 
 def more_allowed(dial, now):
     """How many of each placed monster may stand in a dialled area now: its
-    "more", or what it was if it came down within DIAL_GRACE_SECONDS."""
+    "more", or what it was if it came down within DIAL_GRACE_SECONDS - what
+    it stood at before (more_was) and what the monsters acted on while it
+    counted down (from_more)."""
     if not dial:
         return 1
     if int(now) - int(dial.get("at", 0)) < DIAL_GRACE_SECONDS:
-        return max(int(dial["more"]), int(dial.get("more_was", 1)))
+        return max(int(dial["more"]), int(dial.get("more_was", 1)), int(dial.get("from_more", 1)))
     return int(dial["more"])
+
+
+def tougher_allowed(dial, now):
+    """How much tougher (percent) a monster of a dialled area may be born or
+    raised: its "tougher" - or, until DIAL_LATE_SECONDS past its countdown,
+    the higher of that and what stood before it (from_tougher), which the
+    games still act on."""
+    if not dial:
+        return 0
+    if int(now) - int(dial.get("at", 0)) < DIAL_SETTLE_SECONDS + DIAL_LATE_SECONDS:
+        return max(int(dial["tougher"]), int(dial.get("from_tougher", 0)))
+    return int(dial["tougher"])
 
 
 def dial_change(dials, rooms, payload, now):
@@ -297,7 +362,7 @@ def dial_change(dials, rooms, payload, now):
     if "more" not in payload and "tougher" not in payload:
         return None, "send more, tougher or both"
     top = rooms[area]["top"]
-    old = dict(dials.get(area) or {"more": 1, "tougher": 0, "more_was": 1, "at": 0})
+    old = dict(dials.get(area) or {"more": 1, "tougher": 0, "more_was": 1, "at": 0, "from_more": 1, "from_tougher": 0})
     new = dict(old)
     if "more" in payload:
         more = payload["more"]
@@ -319,6 +384,10 @@ def dial_change(dials, rooms, payload, now):
     # down may still be met, its monsters leaving once out of a fight. And
     # "at" says when this dial changed, so the games wait DIAL_SETTLE_SECONDS.
     new["more_was"] = more_allowed(old, now)
+    # AND WHAT THE MONSTERS ACT ON NOW is what they act on until the countdown
+    # is over (game 0.194.0) - a change made while another counts down starts
+    # the minute again from what stands, not from the change not yet landed.
+    new["from_more"], new["from_tougher"] = dial_acting(old, now)
     new["at"] = int(now)
     changed = dict(dials)
     changed[area] = new

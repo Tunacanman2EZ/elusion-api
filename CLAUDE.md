@@ -1368,6 +1368,27 @@ owner's yes. A kill's gold no longer comes as coins in a bag.
   load. Nothing is lost: a save's `gold` is ignored (saves/routes.py), so an
   older game's stale figure cannot write over it.
 
+## The difficulty countdown (game 0.194.0)
+
+The owner: "need a countdown global for enemy change in difficulty".
+- world/services.py: DIAL_SETTLE_SECONDS 60 (was 15) - every game counts
+  the minute down on screen. dial_change() keeps what the monsters act on
+  as the change is made (dial_acting(): the old dial's own once landed, its
+  "from" while it still counted) as `from_more`/`from_tougher`; a change
+  made mid-countdown starts the minute again from what stands.
+  dials_public(dials, now) adds "lands" (at + 60) to every area, and "from"
+  {more, tougher} while dial_counting(); an area turned down to 1x/0% is
+  told until it lands, then not at all.
+- The books (presence.py dials_from) and the kill ceiling allow the higher
+  of old and new: more - more_allowed() takes from_more too, within the
+  grace hour; tougher - tougher_allowed(), until DIAL_LATE_SECONDS (30)
+  past the countdown, for a late clock or poll. presence.py keeps its own
+  DIAL_SETTLE_SECONDS / DIAL_LATE_SECONDS; test_world holds them equal.
+  killwatch _dial_extras reads from_more too.
+- **Deploy this first.** A 0.193.0 game reads only "since": it acts on the
+  new 15 s after it (its own number), plain until then; the books allow it.
+- Tests: test_world.py W-10 (the countdown block; presence reads "from").
+
 ## The Crossroads' signs (server only, after game 0.193.0)
 
 The owner: "now we need to add some signs around the center". Five signs

@@ -232,7 +232,8 @@ def _dial_extras(con):
         if not isinstance(dial, dict):
             continue
         most = 1
-        for key in ("more", "more_was"):
+        # (game 0.194.0) and what stood while its countdown ran, from_more.
+        for key in ("more", "more_was", "from_more"):
             value = dial.get(key)
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 most = max(most, min(int(value), DIALS_MORE_MOST))

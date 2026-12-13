@@ -563,6 +563,11 @@ else:
     check("  every game hears it on the poll, with when it changed and the server's clock",
           told.get("dials", {}).get(roomy, {}).get("more") == 8 and told["dials"][roomy]["tougher"] == 50
           and abs(told["dials"][roomy]["since"] - time.time()) < 5 and abs(told.get("now", 0) - time.time()) < 5, told)
+    said = told.get("dials", {}).get(roomy, {})
+    check("  and (game 0.194.0) when it lands - a minute on, the countdown every game shows - and what the "
+          "monsters stay until then: as they were, plain",
+          world_services.DIAL_SETTLE_SECONDS == 60 and said.get("lands") == said.get("since", 0) + 60
+          and said.get("from") == {"more": 1, "tougher": 0}, said)
     for bad, why in [({"area": roomy, "more": rooms[roomy]["top"] + 1}, "over its top"),
                      ({"area": roomy, "more": 0}, "under 1"), ({"area": roomy, "more": 2.5}, "not whole"),
                      ({"area": roomy, "tougher": 301}, "tougher over 300"), ({"area": roomy, "tougher": True}, "a bool"),
@@ -610,21 +615,76 @@ else:
     check("  and after it, 2 a spot", in_app(lambda db: app_module.world_more_for(db, here, 1)) == spots)
     boss = next((e for e in sorted(gamedata.ENEMIES) if gamedata.ENEMIES[e].get("slots_are_gear")), None)
     check("  never a boss", boss is None or in_app(lambda db: app_module.world_more_for(db, boss, 1)) == 0)
+    # ---- the countdown (game 0.194.0) ----
+    # The owner: "need a countdown global for enemy change in difficulty".
+
+    def dials_row():
+        return sql("SELECT value FROM server_settings WHERE key = ?", (world_services.DIALS_KEY,))[0][0]
+
+    def landed(area):
+        """The dial's countdown run out: its change made a minute and a second ago."""
+        row = json.loads(dials_row())
+        row[area]["at"] -= world_services.DIAL_SETTLE_SECONDS + 1
+        sql("UPDATE server_settings SET value = ? WHERE key = ?", (json.dumps(row), world_services.DIALS_KEY))
+
+    def told_of(area):
+        return poll(player).get_json()["world"]["dials"].get(area)
+
+    sql("DELETE FROM server_settings WHERE key = ?", (world_services.DIALS_KEY,))
+    set_dial({"area": roomy, "more": 4, "tougher": 50})
+    landed(roomy)
+    said = told_of(roomy) or {}
+    check("the countdown: a dial whose minute is over is told with no \"from\" - nothing counts down",
+          said.get("more") == 4 and said.get("tougher") == 50 and "from" not in said, said)
+    set_dial({"area": roomy, "more": 1, "tougher": 0})
+    said = told_of(roomy) or {}
+    check("  turned back down to 1x and 0%: still told while it counts down, the monsters as they were (4x, 50%) "
+          "until it lands", said.get("more") == 1 and said.get("tougher") == 0
+          and said.get("lands") == said.get("since", 0) + 60 and said.get("from") == {"more": 4, "tougher": 50}, said)
+    set_dial({"area": roomy, "more": 2})
+    said = told_of(roomy) or {}
+    check("  changed again before it lands: the minute starts again, from what stands (4x, 50%) - not from the "
+          "change that never landed", said.get("more") == 2 and said.get("tougher") == 0
+          and said.get("from") == {"more": 4, "tougher": 50}, said)
+    raw = dials_row()
+    check("  the books allow the higher of the two while it counts down: 4x and 1.5 times the health",
+          presence.dials_from(raw, time.time()) == {roomy: (4, 1.5)}, presence.dials_from(raw, time.time()))
+    late = time.time() + world_services.DIAL_SETTLE_SECONDS + world_services.DIAL_LATE_SECONDS + 1
+    check("  and past it (and %d s more, for a late clock), the new toughness alone - the old 4x stays allowed "
+          "for the grace hour" % world_services.DIAL_LATE_SECONDS,
+          presence.dials_from(raw, late) == {roomy: (4, 1.0)}, presence.dials_from(raw, late))
+    landed(roomy)
+    said = told_of(roomy) or {}
+    check("  landed: told at 2x, no countdown", said.get("more") == 2 and "from" not in said, said)
+    set_dial({"area": roomy, "more": 1})
+    landed(roomy)
+    check("  and an area turned down to 1x and 0%, once landed, is not told at all", told_of(roomy) is None,
+          told_of(roomy))
+    sql("DELETE FROM server_settings WHERE key = ?", (world_services.DIALS_KEY,))
     # ---- presence reads them as the API does ----
     now = time.time()
     raws = [None, "{not json", json.dumps([]), json.dumps(stored),
             json.dumps({roomy: {"more": 99, "tougher": 999, "more_was": 1, "at": 0}}),
             json.dumps({roomy: {"more": 3, "tougher": 0, "more_was": 9, "at": int(now) - 10}}),
-            json.dumps({roomy: {"more": "lots", "tougher": True}})]
+            json.dumps({roomy: {"more": "lots", "tougher": True}}),
+            json.dumps({roomy: {"more": 1, "tougher": 0, "more_was": 1, "at": int(now) - 10,
+                                "from_more": 6, "from_tougher": 120}}),
+            json.dumps({roomy: {"more": 1, "tougher": 0, "more_was": 1, "at": int(now) - 200,
+                                "from_more": 6, "from_tougher": 120}}),
+            json.dumps({roomy: {"more": 2, "tougher": 40, "more_was": 1, "at": int(now) - 10,
+                                "from_more": 99, "from_tougher": 999}})]
     for raw in raws:
         api = world_services.dials_from(raw, {a: {"placed": r["placed"], "top": 16} for a, r in rooms.items()})
-        expected = {a: (world_services.more_allowed(d, now), 1.0 + min(d["tougher"], 300) / 100.0)
-                    for a, d in api.items() if world_services.more_allowed(d, now) > 1 or d["tougher"] > 0}
+        expected = {a: (world_services.more_allowed(d, now), 1.0 + world_services.tougher_allowed(d, now) / 100.0)
+                    for a, d in api.items()
+                    if world_services.more_allowed(d, now) > 1 or world_services.tougher_allowed(d, now) > 0}
         check("presence.py reads the dials as the API does: %s" % (raw or "None")[:60],
               presence.dials_from(raw, now) == expected, (presence.dials_from(raw, now), expected))
-    check("  and the two agree on the most and the grace",
+    check("  and the two agree on the most, the grace and the countdown",
           presence.DIALS_MORE_MOST == world_services.MORE_MOST and presence.DIALS_TOUGHER_MOST == world_services.TOUGHER_MOST
           and presence.DIAL_GRACE_SECONDS == world_services.DIAL_GRACE_SECONDS
+          and presence.DIAL_SETTLE_SECONDS == world_services.DIAL_SETTLE_SECONDS
+          and presence.DIAL_LATE_SECONDS == world_services.DIAL_LATE_SECONDS
           and presence.DIALS_READ_SECONDS < world_services.DIAL_SETTLE_SECONDS)
     # ---- and hands each book its area's ----
     books_were = presence.BOOKS

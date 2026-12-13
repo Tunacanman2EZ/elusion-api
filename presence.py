@@ -1006,9 +1006,16 @@ DIALS_MORE_MOST = 16
 DIALS_TOUGHER_MOST = 300
 DIAL_GRACE_SECONDS = 3600
 # Read this often - more often than the lands: a game acts on a change
-# DIAL_SETTLE_SECONDS (world/services.py, 15) after it, and the books must
-# have heard of it first.
+# DIAL_SETTLE_SECONDS (world/services.py, 60 since game 0.194.0) after it,
+# and the books must have heard of it first.
 DIALS_READ_SECONDS = 5.0
+# THE COUNTDOWN (game 0.194.0): for a minute after a change every game still
+# acts on what stood before it ("from_more", "from_tougher") - and an older
+# game on the new after 15 s - so until DIAL_LATE_SECONDS past it the books
+# allow the higher of the two. world/services.py more_allowed() and
+# tougher_allowed() say the same; test_world.py holds them together.
+DIAL_SETTLE_SECONDS = 60
+DIAL_LATE_SECONDS = 30
 
 
 def _dial_number(value, low, high, fallback):
@@ -1035,8 +1042,12 @@ def dials_from(raw, now=None):
         was = _dial_number(dial.get("more_was"), 1, DIALS_MORE_MOST, 1)
         at = _dial_number(dial.get("at"), 0, 2 ** 40, 0)
         tougher = _dial_number(dial.get("tougher"), 0, DIALS_TOUGHER_MOST, 0)
+        from_more = _dial_number(dial.get("from_more"), 1, DIALS_MORE_MOST, 1)
+        from_tougher = _dial_number(dial.get("from_tougher"), 0, DIALS_TOUGHER_MOST, 0)
         if now - at < DIAL_GRACE_SECONDS:
-            more = max(more, was)
+            more = max(more, was, from_more)
+        if now - at < DIAL_SETTLE_SECONDS + DIAL_LATE_SECONDS:
+            tougher = max(tougher, from_tougher)
         if more > 1 or tougher > 0:
             out[area] = (more, 1.0 + tougher / 100.0)
     return out

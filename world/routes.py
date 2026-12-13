@@ -197,7 +197,7 @@ def register(app, *, require_auth, require_owner, require_fresh_password, get_db
     def public_dials():
         """The dials every game is told; {} for anything that goes wrong."""
         try:
-            return services.dials_public(world_dials())
+            return services.dials_public(world_dials(), time.time())
         except Exception:   # noqa: BLE001 - the heartbeat must outlive the dials
             app.logger.exception("[WORLD] could not read the difficulty dials; none")
             return {}
