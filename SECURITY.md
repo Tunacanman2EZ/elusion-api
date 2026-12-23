@@ -26,7 +26,7 @@ of which claims it verifies.
 
 ## Actors and trust
 
-Role definitions, the ladder and how the owner is named: [`CLAUDE.md` → Ranks](CLAUDE.md#ranks).
+Role definitions, the ladder and how the owner is named: [the guide → Ranks](docs/guide/ranks-and-moderation.md#ranks).
 
 | Actor | Can, by design | Is **not** trusted with |
 |---|---|---|
@@ -715,7 +715,7 @@ Anything not on this list that later turns out to be true belongs on it.
 | Who owns which field, and the exact request/response of every route | [`docs/apicontract.md`](../../Elusion_RPG/docs/apicontract.md) *(game repo)* |
 | TLS, the proxy setting, secrets, backups, monitoring, "before the first stranger connects" | [`DEPLOY.md`](DEPLOY.md) |
 | The pieces, how they talk, who owns which data, the measured limits | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
-| Ranks, conventions, and the traps that cost a day each | [`CLAUDE.md`](CLAUDE.md) |
+| Ranks, conventions, and the traps that cost a day each | [the guide](docs/guide/README.md) |
 
 Secrets, for the avoidance of doubt: `.env` and `elusion.db` are never committed,
 `ELUSION_OWNER` and `ELUSION_CO_OWNERS` live only in the environment, and no

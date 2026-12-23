@@ -93,7 +93,9 @@ its own throwaway database in your temp folder, so none of them touches
 
 ## Where to read more
 
-- `CLAUDE.md` - how to work in here, and the traps that cost real hours.
+- `CLAUDE.md` - the short rules for working in here.
+- [The guide](docs/guide/README.md) - the full record behind them: every trap that
+  cost real hours, and how each part works.
 - `SECURITY.md` - the security model, each promise with the test that holds it.
 - `ARCHITECTURE.md` and `CODEMAP.md` - how the parts fit, and where each lives.
 - `DEPLOY.md` - the live server: setup, settings and how it is updated.
