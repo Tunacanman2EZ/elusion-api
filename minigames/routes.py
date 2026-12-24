@@ -387,10 +387,10 @@ def register(app, *, require_auth, get_db, bad_request, skips_wait, parse_slot, 
         if int(run["finished_at"]) != 0:
             return {"error": "Conflict", "message": "That run is already finished."}, 409
         seconds = now - int(run["started_at"])
+        # A game left past PINBALL_RUN_KEPT_SECONDS is believed for nothing: no
+        # gold, no best.
         believed = services.pinball_believed(score, seconds)
         gold = services.pinball_gold(believed)
-        if seconds > services.PINBALL_RUN_KEPT_SECONDS:
-            gold = 0
         gold, held = services.gold_allowed(gold, day_paid(db, now), cap_now())
         if not data.finish_run(db, int(run["id"]), g.user["id"], now, 0, 0, False, gold):
             return {"error": "Conflict", "message": "That run is already finished."}, 409

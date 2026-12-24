@@ -349,12 +349,18 @@ def crownfall_pays():
 PINBALL_POINTS_PER_GOLD = 2000
 PINBALL_GAME_MOST = 3000
 PINBALL_MOST_PER_SECOND = 1500000
-# A game not finished in this long pays nothing (closed without Leave).
+# A game not finished in this long pays nothing (closed without Leave), and
+# its score is not believed either (23 Dec 2026): the points allowed grow with
+# the time since the Go, so a modified game could leave one open for a month
+# and claim 3,888,000,000,000 for the top ten.
 PINBALL_RUN_KEPT_SECONDS = 3 * 60 * 60
 
 
 def pinball_believed(score, seconds):
-    """A game's score as said, held to what `seconds` since its Go allow."""
+    """A game's score as said, held to what `seconds` since its Go allow; 0
+    for a game left past PINBALL_RUN_KEPT_SECONDS."""
+    if int(seconds) > PINBALL_RUN_KEPT_SECONDS:
+        return 0
     return max(0, min(int(score), max(0, int(seconds)) * PINBALL_MOST_PER_SECOND))
 
 

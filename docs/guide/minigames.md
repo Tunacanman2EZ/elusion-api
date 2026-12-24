@@ -237,14 +237,18 @@ BEHOLDER'S TABLE'S GOLD; MG-18 in test_minigames.py.
   points up to PINBALL_GAME_MOST (3,000) a game (`pinball_gold()`), held to
   the day's allowance, paid once as "minigame" ("pinball run N: S
   points"). A game older than PINBALL_RUN_KEPT_SECONDS (3 hours) pays
-  nothing; its score is still kept. The answer: `gold`, `score` (believed),
+  nothing and sets no best (since 23 Dec 2026: before that its score was
+  kept, and as the points allowed grow with the time, a game left open for a
+  month could claim 3,888,000,000,000 for the top ten). The answer: `gold`, `score` (believed),
   `best`, `new_best`, `held_back`, `status`.
 - **The honest limit**: a modified game can say any score, but no more
   than 1,500,000 a second since its Go (the table's own bot, which aims
   every shot, made at most 1,141,820 a second over 60 ten-minute games), at
   most 3,000 gold a game, three games a day - and the day's allowance holds
   it first. The time holds the best score more than the gold: 3,000 gold is
-  6,000,000 points, four seconds' worth.
+  6,000,000 points, four seconds' worth. **What is left**: inside the three
+  hours a modified game can still claim up to 16,200,000,000 for the top
+  ten; banning the account takes it off (`data.NOT_BANNED`).
 
 ## The Forge's receipts, and the Forge together (game 0.160.0)
 

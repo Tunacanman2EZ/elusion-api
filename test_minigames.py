@@ -43,7 +43,8 @@ own loot - no XP, the owner's "Loot only" - into the character's chest
         sends `boss` is paid as before (1000 at most).
   MG-18 THE BEHOLDER'S TABLE (game 0.168.0): three games a day, a gold every
         2,000 points up to 3,000 a game, held to the time since the Go, paid
-        once; the account's best score kept.
+        once; the account's best score kept, but not from a game left past
+        its three hours.
 """
 import importlib.util, math, os, sqlite3, sys, time
 
@@ -890,9 +891,21 @@ check("  /best keeps no score - only a timed minigame's time",
 gus_late = (pin_go(gus).get_json() or {}).get("run", 0)
 raw("UPDATE minigame_runs SET started_at = started_at - ? WHERE id = ?", (services.PINBALL_RUN_KEPT_SECONDS + 10, gus_late))
 late = pin_finish(gus, gus_late, 40000).get_json() or {}
-check("  a game left past %d hours pays nothing, though its score is kept"
-      % (services.PINBALL_RUN_KEPT_SECONDS // 3600),
-      late.get("gold") == 0 and late.get("best") == 40000, late)
+hours = services.PINBALL_RUN_KEPT_SECONDS // 3600
+check("  a game left past %d hours pays nothing and sets no best" % hours,
+      late.get("gold") == 0 and late.get("score") == 0 and late.get("best") == 0 and late.get("new_best") is False
+      and pin_row(gus).get("best_score") == 0, late)
+raw("UPDATE minigame_runs SET started_at = started_at - ? WHERE id = ?", (services.PINBALL_RUN_KEPT_SECONDS - 60, gus_run))
+near = pin_finish(gus, gus_run, 40000).get_json() or {}
+check("  one finished inside the %d hours still counts" % hours,
+      near.get("gold") == 20 and near.get("best") == 40000 and near.get("new_best") is True, near)
+gus_old = (pin_go(gus).get_json() or {}).get("run", 0)
+raw("UPDATE minigame_runs SET started_at = started_at - ? WHERE id = ?", (30 * services.DAY, gus_old))
+old = pin_finish(gus, gus_old, 10 ** 15).get_json() or {}
+pin_board = next(b for b in client.get("/api/minigames/top", headers=gus).get_json()["boards"] if b["id"] == "pinball")
+check("  a month-old game that says 10^15 leaves the best and the top ten as they were",
+      old.get("score") == 0 and old.get("best") == 40000 and pin_board["you"]["value"] == 40000
+      and pin_board["top"][0]["value"] < 10 ** 9, (old, pin_board["top"][:2]))
 check("the owner plays it as often as they like", all(pin_go(owner).status_code in (200, 404) for _ in range(4)))
 
 section("MG-19 A KILL PRUNES THE OLD ONES (20 Nov 2026)")
