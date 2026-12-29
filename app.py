@@ -3675,21 +3675,36 @@ def _register_failed_login(db, row, now):
     threshold. Called only for a real row with a wrong password - a login for a
     username that does not exist has nothing to count against.
 
-    Returns True when this miss is the one that locked it."""
-    count = _row_int(row, "failed_logins") + 1
-    locked = count >= LOGIN_MAX_ATTEMPTS
-    if locked:
-        db.execute(
-            "UPDATE users SET failed_logins = 0, lockout_until = ? WHERE id = ?",
-            (now + LOGIN_LOCKOUT_SECONDS, row["id"]),
-        )
-    else:
-        db.execute(
-            "UPDATE users SET failed_logins = ? WHERE id = ?",
-            (count, row["id"]),
-        )
+    THE DATABASE DOES THE ADDING. `row` was read before the password hash, a
+    tenth of a second ago, and these routes are left out of THE WRITE LOCK. The
+    count used to be that old figure plus one, so eight wrong passwords sent
+    together all stored 1 and the account never locked. One UPDATE reads and
+    writes under SQLite's own lock, so every miss lands on the one before it.
+
+    A miss that lands after the lock changes nothing: it neither starts a new
+    count nor makes the wait longer.
+
+    Returns True when the account is locked: this miss did it, or one sent
+    beside it had."""
+    db.execute(
+        """
+        UPDATE users SET
+            failed_logins = CASE
+                WHEN lockout_until > :now THEN failed_logins
+                WHEN failed_logins + 1 >= :most THEN 0
+                ELSE failed_logins + 1 END,
+            lockout_until = CASE
+                WHEN lockout_until > :now THEN lockout_until
+                WHEN failed_logins + 1 >= :most THEN :until
+                ELSE lockout_until END
+        WHERE id = :id
+        """,
+        {"now": now, "most": LOGIN_MAX_ATTEMPTS,
+         "until": now + LOGIN_LOCKOUT_SECONDS, "id": row["id"]},
+    )
+    after = db.execute("SELECT lockout_until FROM users WHERE id = ?", (row["id"],)).fetchone()
     db.commit()
-    return locked
+    return after is not None and int(after["lockout_until"] or 0) > now
 
 
 def _wait_words(seconds):

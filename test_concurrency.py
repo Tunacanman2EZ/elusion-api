@@ -24,6 +24,9 @@ holds it.
   CC-5  THE RULE ITSELF. A write route holds the lock from its first read and
         keeps it after a commit; a read does not take it; and the only write
         routes left out are the ones named here, each for slow work.
+  CC-6  WRONG PASSWORDS SENT TOGETHER ALL COUNT. login is one of the routes
+        left out, so its counter cannot lean on the lock: eight misses at once
+        used to store a count of 1, and the account never locked.
 
 HOW THE RACES ARE MADE TO HAPPEN EVERY TIME. The server runs in this process on
 real threads, and the requests are real HTTP sent together behind a barrier. A
@@ -298,6 +301,61 @@ for rule in app.url_map.iter_rules():
 check("%d write routes take the lock" % locked, locked >= 50, locked)
 check("the only ones left out are the slow ones named here",
       left_out == set(SLOW_ROUTES), sorted(left_out ^ set(SLOW_ROUTES)))
+
+
+# =============================================================================
+section("CC-6  wrong passwords sent together all count")
+# =============================================================================
+# login reads the account, spends about a tenth of a second in scrypt, and only
+# then counts the miss. The wait here is after the read, where scrypt is.
+import auth.data as auth_store
+
+class read_then_wait:
+    """Make `owner.name` answer, then wait, for the length of a with-block."""
+    def __init__(self, owner, name, seconds=0.5):
+        self.owner, self.name, self.seconds = owner, name, seconds
+    def __enter__(self):
+        self.real = getattr(self.owner, self.name)
+        real, seconds = self.real, self.seconds
+        def slow(*args, **kwargs):
+            answer = real(*args, **kwargs)
+            time.sleep(seconds)
+            return answer
+        setattr(self.owner, self.name, slow)
+    def __exit__(self, *exc):
+        setattr(self.owner, self.name, self.real)
+
+def login(name, password):
+    return ("POST", "/api/auth/login", {"username": name, "password": password}, None)
+
+def misses(name):
+    return one("SELECT failed_logins FROM users WHERE username = ?", (name,))
+
+MOST = app_module.LOGIN_MAX_ATTEMPTS
+register("nearlylocked")
+register("guessedat")
+
+with read_then_wait(auth_store, "account_named"):
+    answers = together([login("nearlylocked", "not-the-password-%d" % i) for i in range(MOST - 1)])
+check("one miss short of the limit, sent together: each is refused",
+      [s for s, _ in answers] == [401] * (MOST - 1), answers)
+check("and every one of them was counted", misses("nearlylocked") == MOST - 1, misses("nearlylocked"))
+status, _ = call(*login("nearlylocked", PW))
+check("the right password still gets in", status == 200, status)
+check("and clears the count", misses("nearlylocked") == 0, misses("nearlylocked"))
+
+# Two past the limit, so some misses land after the one that locked it.
+before = int(time.time())
+with read_then_wait(auth_store, "account_named"):
+    answers = together([login("guessedat", "not-the-password-%d" % i) for i in range(MOST + 2)])
+codes = sorted(s for s, _ in answers)
+check("past the limit, sent together: the one that locks it and the ones after say so",
+      codes == [401] * (MOST - 1) + [429] * 3, codes)
+until = one("SELECT lockout_until FROM users WHERE username = 'guessedat'")
+check("the account is locked", until >= before + app_module.LOGIN_LOCKOUT_SECONDS, until)
+check("a miss after the lock starts no new count", misses("guessedat") == 0, misses("guessedat"))
+status, _ = call(*login("guessedat", PW))
+check("and the right password has to wait", status == 429, status)
 
 
 _server.shutdown()

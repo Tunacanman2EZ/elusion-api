@@ -26,7 +26,7 @@ lives.
 | E-2 | Skills are client-authoritative and uncapped | critical (balance) | **Closed** — all 6 skills server-owned | A player can claim any skill level and skip all progression — level-99 attack on a character made a minute ago. | **Server-side authority.** All six skills are granted only by the server and dropped from client saves. Fishing, cooking and attack ride their own events; defense, agility and magic report activity to `/api/skill/train`, which clamps each to a generous per-second ceiling × elapsed time and applies class proficiency itself. A client claim earns nothing. |
 | E-3 | The kill *event* is asserted, not verified | high → medium | **Mitigated** — verified against the server's count since 25 Oct 2026 (receipts on); open: a fight the game invents within its character's bounds | Before: a script could report kills it never fought. Now: a modified game alone in an area can still fake a fight its character could really have fought, and be paid at an honest player's best pace. | **Server-side check.** Since 25 Oct 2026 the receipts switch is on: `/api/combat/kill` pays only against an AGREED row of the server's own count of that death (step 2). Before that: **rate limit + content bound — not a fix.** The server rolls its own rewards, refuses reward-less enemies, rate-limits with a token bucket, and caps kills at what the world's respawners can produce (18,000/hr down to 5,208). **Since 0.10.0 it watches** (option C, step 1): presence.py keeps its own count of every monster's health from the leader's world and every hit (combatbook.py), judges each death AGREED / SHORT / NOT DUE, and killwatch.py matches every paid kill to that - but a kill is still paid on the game's word until step 2. |
 | E-4 | `app.run(debug=True)` | critical if exposed | **Closed** — every door, not only `python app.py` (E-4c) | Any crash on a reachable server hands an attacker a Python shell on the machine holding every password hash. | **Safe default + refusal.** The debugger is off unless `ELUSION_DEBUG=1`; the server refuses to start if `FLASK_DEBUG` or `flask run --debugger` asks for it instead, or if any debug flag is set behind a proxy; and it refuses every request if the interactive debugger is attached some other way. |
-| E-5 | No login throttling | medium | **Closed** — incl. E-5f, the throttle that fed itself | Passwords can be guessed at machine speed — one account at a time, or one common password across every account. | **Rate limit.** 8 misses lock an account for 15 minutes, checked before the password; per-address ceilings (6 usernames, 25 failures per 10 minutes) stop spraying. E-5f: the gate's own refusals no longer count as evidence, which had locked shared connections out indefinitely. |
+| E-5 | No login throttling | medium | **Closed** — incl. E-5f, the throttle that fed itself, and E-5g, misses sent together | Passwords can be guessed at machine speed — one account at a time, or one common password across every account. | **Rate limit.** 8 misses lock an account for 15 minutes, checked before the password; per-address ceilings (6 usernames, 25 failures per 10 minutes) stop spraying. E-5f: the gate's own refusals no longer count as evidence, which had locked shared connections out indefinitely. E-5g: wrong passwords sent at the same moment all count (28 Dec 2026). |
 | E-6 | Long token with no credential rotation | low–medium | **Closed** | A leaked 30-day token keeps working for a month, and changing the password did not end it. | **Revocation + rotation.** Log out everywhere; a password change re-hashes, ends every session and issues one new token in a single transaction, and needs the current password — a token alone is not enough. |
 | E-7 | Item *use* is client-authoritative | low–medium (balance) | **Closed** | Any player can use gear and potions their level or skills do not allow. | **Server-side authority.** `POST /api/character/consume` checks requirements against the server's own rows and destroys the item itself; the client applies the effect only on a 200. |
 | E-8 | **A client could set its own gold** | **critical (economy)** | **Closed** | A player can mint infinite gold, destroying the economy and progression. | **Server-side authority.** `gold` joined `SERVER_OWNED_STATS` on the status endpoint (ignored, not refused); `test_economy.py` now attacks it directly and holds the gold ledger to its invariant. |
@@ -573,6 +573,28 @@ default and nothing says so.
 `test_throttle.py` covers it, and those checks are **mutation-tested** — reverted
 to the old rule they fail, which is the only way to know a regression test for
 "it recovers" is testing anything.
+
+#### E-5g — Wrong passwords sent together counted once · CLOSED (28 Dec 2026)
+
+Found by reading the login after an audit stopped part-way through it.
+
+`login` reads the account, spends about a tenth of a second in scrypt, and then
+counted a miss as *the figure it had read, plus one*. It is one of the routes
+left out of the write lock (E-17), so eight wrong passwords sent at the same
+moment all read 0 and all stored 1. The account never locked. With eight
+requests running at once that is about sixty guesses for each lockout instead
+of eight. The per-address ceiling of 25 still held, so this helped a guesser
+with many addresses most.
+
+`_register_failed_login()` now has the database do the adding, in one `UPDATE`.
+A miss that lands after the lock starts no new count and does not lengthen the
+wait. The password change, the recovery address, deleting the account and the
+staff login code count through the same function, so they are fixed with it.
+
+**What is left:** guesses already being hashed when the account locks still get
+their verdict, so one burst can have as many tries as the server runs at once.
+
+`test_concurrency.py` CC-6: five of its checks fail on the old code.
 
 ### E-6 — Long token, no credential rotation · CLOSED
 

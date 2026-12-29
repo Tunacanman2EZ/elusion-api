@@ -29,7 +29,7 @@ the bans and the evasion checks, the install binding, the mail.
                             is spraying, else None
     register_throttle_state the same, for an address probing names
     record_login_attempt    (db, username, ip, ok, reason) - the login log
-    register_failed_login   (db, row, now) -> True when this miss locked it
+    register_failed_login   (db, row, now) -> True when the account is locked
     wait_words              seconds -> "15 minutes"
     ip_window               () -> IP_WINDOW_SECONDS (a lookup: suites turn it)
     lockout_seconds         () -> LOGIN_LOCKOUT_SECONDS
